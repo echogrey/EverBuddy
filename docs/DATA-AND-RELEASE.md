@@ -56,6 +56,18 @@ npm run package
 
 只把发布包和校验文件发给接收者。不要直接压缩正在使用的整个项目目录；那会绕过 Git 忽略规则。发布包里含源码和使用文档，不含 `node_modules`，接收者需要 `npm ci`。
 
+## 本地状态备份与验证
+
+停止服务、确认所有任务结束后，可把当前安装的配置、私有状态、工作区、附件和日志备份到与安装目录分开的新目录：
+
+```sh
+node scripts/state-backup.mjs backup /absolute/path/to/new-backup
+node scripts/state-backup.mjs verify /absolute/path/to/new-backup
+node scripts/state-backup.mjs restore /absolute/path/to/new-backup /absolute/path/to/new-restore
+```
+
+备份包含敏感信息，目录权限仅限本机用户。工具以流式方式复制并记录每个文件大小和 SHA-256；恢复只允许创建新目录，不覆盖现有安装。运行锁对应进程存在时拒绝备份；即使没有锁，也必须自行确认服务及其他写入进程已经停止。工具拒绝软链接、硬链接和特殊文件，失败后可能留下不完整目录；不能把缺少有效清单或校验失败的目录当作备份。恢复的是状态文件而非应用源码；旧版文件如何合并到新版本必须根据版本迁移说明逐项检查。发布归档 `artifacts/releases/` 和过期运行锁不包含在备份中。
+
 ## 更新与备份
 
 - 更新前停止服务，备份本机 `config/buddy.json`、`.private/` 和需要保留的文件；备份本身也含敏感数据。
