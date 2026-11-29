@@ -143,5 +143,10 @@
     "speed": 0.9,
     "dailyCharacters": 2000,
     "targets": []
+  },
+  "privateRuntime": {
+    "mode": "local",
+    "workingDirectory": "",
+    "codexPath": ""
   }
 }

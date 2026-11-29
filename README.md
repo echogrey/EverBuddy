@@ -105,7 +105,7 @@ Start with a simple message. Enable additional capabilities only after basic mes
 
 ## Included skills
 
-Skills are project-owned instructions for using the available tools. They are separate from desktop Codex skills and plugins.
+The built-in skills below use controlled tools. New installations use the local Codex environment for the paired owner’s direct messages, including its locally installed skills; existing installations retain restricted mode until changed. Groups, summaries, and scheduled tasks stay restricted. Local Codex tools and external MCP servers follow their own permissions and are not limited by the built-in tool allowlists.
 
 | Skill | Purpose |
 | :--- | :--- |
