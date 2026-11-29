@@ -38,7 +38,7 @@ Requests in the same conversation are processed sequentially, with up to 20 wait
 
 See [Proactive companionship · Default Harness](docs/COMPANIONSHIP.md) for configuration and behavior.
 
-This branch is a pre-release integration; production migration and shared repository ownership remain under review.
+**Pre-release:** This repository is a development fork. Production migration, group owner review flows, recovery, and Feishu acceptance are not complete. Do not replace an existing production installation with it yet. Shared repository ownership is still being decided.
 
 ## Architecture
 
@@ -62,7 +62,7 @@ The service handles identity, conversation scope, scheduling, and delivery. Code
 You will need **Node.js 22 or later**, Git, a working Codex account, and a Feishu tenant where you can create and publish an application. macOS is the validated environment.
 
 ```sh
-git clone -b june/everbuddy-neutral-brand https://github.com/echogrey/Slo-Buddy.git EverBuddy
+git clone https://github.com/echogrey/EverBuddy.git
 cd EverBuddy
 npm ci
 npm run setup

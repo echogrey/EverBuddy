@@ -2,6 +2,8 @@
 
 运行在本机的飞书 AI 伙伴服务，通过 Codex SDK 处理对话，并提供独立的人设、记忆、受控工具和定时任务。
 
+**开发预览版：** 当前是开发 fork，生产迁移、群所有者审核、恢复演练和飞书验收尚未完成，请不要用它替换正在运行的实例。共同仓库归属仍在商定。
+
 ```text
 飞书用户 / 群聊 / 话题
           ↕ 消息与卡片事件
@@ -29,6 +31,8 @@ EverBuddy service（本机常驻）
 当前版本在 macOS + Node.js 22 上验证，使用包内锁定的 Codex CLI / SDK。接收者需使用自己的 Codex 登录和飞书应用凭证。
 
 ```sh
+git clone https://github.com/echogrey/EverBuddy.git
+cd EverBuddy
 npm ci
 npm run setup
 ./node_modules/.bin/codex -c cli_auth_credentials_store='"file"' login

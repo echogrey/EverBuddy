@@ -7,7 +7,7 @@
 - 电脑能够访问 OpenAI、飞书开放平台；天气功能还需访问 Open-Meteo。
 - 本机默认端口 18343 未被占用。现有实现只支持同一目录一个服务进程。
 
-解压发布包后进入 `Slo-Buddy` 目录，或进入自己 clone 的源码仓库。
+解压发布包后进入 `EverBuddy` 目录，或进入自己 clone 的源码仓库。
 
 ```sh
 npm ci
@@ -58,7 +58,7 @@ npm run setup
 | 其他机器人 @ 当前机器人 | 搜索“获取群组中其他机器人和用户 @ 当前机器人的消息”权限；服务仍另有机器人白名单 |
 | 飞书文档 | 按需开通创建、查看、编辑新版文档；素材处理另需对应云文档素材权限，并给应用访问目标资源的权限 |
 
-飞书开放平台授权和 Slo-Buddy 的权限开关是两层：只开其中一层，工具仍可能不可用。群聊文档访问还需要服务中的资源白名单。
+飞书开放平台授权和 EverBuddy 的权限开关是两层：只开其中一层，工具仍可能不可用。群聊文档访问还需要服务中的资源白名单。
 
 参考：[接收消息](https://open.feishu.cn/document/server-docs/im-v1/message/events/receive)、[获取历史消息](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/list)。
 
