@@ -32,7 +32,8 @@ export function createAgent(appId='main',brokerToken='',dependencies={}) {
   const options=localPrivate?localPrivateThreadOptions(settings):{workingDirectory:working,skipGitRepoCheck:true,approvalPolicy:'never',model:settings.model,modelReasoningEffort:settings.reasoningEffort,webSearchMode:'disabled'};
   const {knowledge,version:knowledgeVersion}=contextKnowledge(loadMemory(),chatType);
   const perGroup=chatType==='group'?groupContext(settings,appId,chatId):null;
-  const version=(localPrivate?'local-private-v1:'+JSON.stringify(settings.privateRuntime)+':':'restricted-v1:')+'request-plan-v1:'+JSON.stringify(settings.browser)+':'+knowledgeVersion+':'+crypto.createHash('sha256').update(JSON.stringify(perGroup)).digest('hex')+':'+(longMemory?.version||'disabled')+':'+crypto.createHash('sha256').update(JSON.stringify(companionshipContext)).digest('hex')+':'+crypto.createHash('sha256').update(JSON.stringify(policy)).digest('hex');
+  const groupExecutionScope=chatType==='group'?{skills:allowedGroupSkills(settings,appId,chatId)??null,role:sender.groupRole||'legacy'}:null;
+  const version=(localPrivate?'local-private-v1:'+JSON.stringify(settings.privateRuntime)+':':'restricted-v1:')+'request-plan-v1:'+JSON.stringify(settings.browser)+':'+knowledgeVersion+':'+crypto.createHash('sha256').update(JSON.stringify([perGroup,groupExecutionScope])).digest('hex')+':'+(longMemory?.version||'disabled')+':'+crypto.createHash('sha256').update(JSON.stringify(companionshipContext)).digest('hex')+':'+crypto.createHash('sha256').update(JSON.stringify(policy)).digest('hex');
   const versionFile=path.join(home,'knowledge-version');
   const sameKnowledge=fs.existsSync(versionFile)&&fs.readFileSync(versionFile,'utf8')===version;
   const thread=threadId&&sameKnowledge?codex.resumeThread(threadId,options):codex.startThread(options);

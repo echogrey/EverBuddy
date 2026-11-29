@@ -24,3 +24,13 @@ test('editing group preferences starts a new group thread instead of retaining s
  await agent.run('hello',options);await agent.run('again',{...options,threadId:'group-thread'});c.groupAccess[0].preferences='brief';await agent.run('updated',{...options,threadId:'group-thread'});
  assert.deepEqual(calls,['start','resume','start']);
 });
+
+test('revoked group skill or a role change starts a fresh execution thread',async()=>{
+ const c=JSON.parse(fs.readFileSync(new URL('../config/buddy.example.json',import.meta.url),'utf8'));const chat='group-skill-version-'+process.pid;
+ c.groupAccess=[{app:'main',chat,membersMode:'all',admins:[],members:[],bots:[],skills:['weather','workspace-files']}];const calls=[];
+ const open=()=>({runStreamed:async()=>({events:(async function*(){yield {type:'thread.started',thread_id:'group-thread'};yield {type:'item.completed',item:{type:'agent_message',text:'ok'}};yield {type:'turn.completed'}})()})});
+ const agent=createAgent('main','token',{loadSettings:()=>c,syncAuth:()=>{},makeCodex:()=>({startThread:()=>{calls.push('start');return open()},resumeThread:()=>{calls.push('resume');return open()}})});
+ const options={chatType:'group',chatId:chat,sender:{type:'user',groupRole:'admin'},onThread:()=>{}};
+ await agent.run('first',options);await agent.run('same',{...options,threadId:'group-thread'});c.groupAccess[0].skills=['weather'];await agent.run('revoked',{...options,threadId:'group-thread'});await agent.run('member',{...options,threadId:'group-thread',sender:{type:'user',groupRole:'member'}});
+ assert.deepEqual(calls,['start','resume','start','start']);
+});

@@ -16,3 +16,7 @@ test('tampering, unexpected files, links and active service stop verification',t
 test('rejects malicious manifest paths before restoring',t=>{
  const {dir,source}=fixture(t);const backup=path.join(dir,'backup');backupState(source,backup);const file=path.join(backup,'everbuddy-backup-manifest.json');const m=JSON.parse(fs.readFileSync(file));m.files[0].path='../outside';fs.writeFileSync(file,JSON.stringify(m));assert.throws(()=>restoreBackup(backup,path.join(dir,'restored')),/清单无效/);assert.equal(fs.existsSync(path.join(dir,'restored')),false);
 });
+test('empty or incomplete installation cannot produce a valid backup',t=>{
+ const {dir,source}=fixture(t);const empty=path.join(dir,'empty');fs.mkdirSync(empty);assert.throws(()=>backupState(empty,path.join(dir,'empty-backup')),/缺少安装配置或私有状态/);
+ fs.unlinkSync(path.join(source,'.private/memory.sqlite'));assert.throws(()=>backupState(source,path.join(dir,'incomplete')),/缺少安装配置或私有状态/);
+});

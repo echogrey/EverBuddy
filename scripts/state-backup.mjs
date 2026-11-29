@@ -44,12 +44,15 @@ function createRoot(directory){fs.mkdirSync(directory,{recursive:false,mode:0o70
 function safeRelative(name){return typeof name==='string'&&name.length>0&&!path.isAbsolute(name)&&!name.includes('\\')&&!name.split('/').some(x=>!x||x==='.'||x==='..')}
 export function backupState(source,destination){
  const src=fs.realpathSync(source),dest=emptyNewDestination(destination);if(inside(src,dest)||inside(dest,src))throw Error('备份目录必须与运行目录分开');
+ const state=path.join(src,'.private'),configuration=path.join(src,'config/buddy.json');
+ if(!fs.existsSync(configuration)||!fs.existsSync(state)||!fs.lstatSync(state).isDirectory()||fs.lstatSync(state).isSymbolicLink())throw Error('缺少安装配置或私有状态目录');
  stopped(src);createRoot(dest);const files=[];
  for(const item of roots)walk(src,item,(relative,file)=>{
   if(relative==='.private/service.lock'||relative.startsWith('artifacts/releases/'))return;
   const metadata=scanFile(file,path.join(dest,relative));files.push({path:relative,...metadata});
  });
  stopped(src);
+ if(!files.some(x=>x.path==='config/buddy.json')||!files.some(x=>x.path.startsWith('.private/')))throw Error('备份缺少安装配置或私有状态，未生成有效清单');
  fs.writeFileSync(path.join(dest,manifestName),JSON.stringify({formatVersion:1,createdAt:new Date().toISOString(),files},null,2)+'\n',{flag:'wx',mode:0o600});
  return {destination:dest,files:files.length};
 }
@@ -61,6 +64,7 @@ export function verifyBackup(directory){
   if(!safeRelative(entry.path)||!roots.some(r=>entry.path===r||entry.path.startsWith(r+'/'))||expected.has(entry.path)||!Number.isSafeInteger(entry.size)||entry.size<0||!/^[a-f0-9]{64}$/.test(entry.sha256)||!Number.isInteger(entry.mode)||entry.mode<0||entry.mode>0o700)throw Error('备份清单无效');
   expected.add(entry.path);const actual=scanFile(path.join(base,entry.path));if(actual.size!==entry.size||actual.sha256!==entry.sha256)throw Error('备份内容校验失败：'+entry.path);
  }
+ if(!expected.has('config/buddy.json')||![...expected].some(x=>x.startsWith('.private/')))throw Error('备份缺少安装配置或私有状态');
  if(actual.length!==expected.size||actual.some(x=>!expected.has(x)))throw Error('备份包含清单外文件');
  return manifest;
 }

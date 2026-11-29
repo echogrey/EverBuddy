@@ -60,3 +60,12 @@ test('group skill restrictions apply to direct tool calls and skill instructions
  assert.throws(()=>authorizeTool(c,{...ctx,chatId:'other'},'get_weather'),/授权已撤销/);assert.doesNotThrow(()=>authorizeTool(c,{...ctx,chatId:'other',owner:true},'get_weather'));
  assert.throws(()=>validate({...c,groupAccess:[{...c.groupAccess[0],skills:['unknown']}]}));
 });
+
+test('revoked group member cannot receive a result after the model finishes',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'everbuddy-revoke-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));const store=new Store(dir);store.data.users=['owner'];store.data.groups=['group'];
+ const c=config();c.groupAccess=[{app:'main',chat:'group',membersMode:'allowlist',admins:[],members:['member'],bots:[]}];let release;const gate=new Promise(resolve=>release=resolve);const sent=[];
+ const bot=new Bot({store,botOpenId:'bot',send:async(_chat,text)=>sent.push(text),agent:{run:async()=>{await gate;return 'private result'}},groupAccess:ctx=>groupRole(c,{...ctx,appId:'main'})});
+ bot.accept({sender:{sender_type:'user',sender_id:{open_id:'member'}},message:{message_id:'one',chat_id:'group',chat_type:'group',message_type:'text',content:JSON.stringify({text:'request'}),mentions:[{id:{open_id:'bot'}}]}});
+ await new Promise(resolve=>setImmediate(resolve));c.groupAccess[0].members=[];release();await Promise.all([...bot.pending]);
+ assert.deepEqual(sent,[]);assert.equal(store.data.jobs['group:group'].status,'failed');
+});
