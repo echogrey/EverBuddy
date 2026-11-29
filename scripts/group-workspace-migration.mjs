@@ -1,0 +1,32 @@
+import fs from 'node:fs';import path from 'node:path';import crypto from 'node:crypto';import {pathToFileURL} from 'node:url';
+import {root as defaultRoot,loadConfig} from '../src/config.mjs';
+
+const safeRel=p=>typeof p==='string'&&p.length>0&&p.length<=4096&&!path.isAbsolute(p)&&!p.includes('\\')&&!p.split('/').some(x=>!x||x==='.'||x==='..');
+const inside=(base,p)=>p===base||p.startsWith(base+path.sep);
+function existsEntry(p){try{fs.lstatSync(p);return true}catch(e){if(e.code==='ENOENT')return false;throw e}}
+const scope=(app,chat)=>crypto.createHash('sha256').update(JSON.stringify([app,chat])).digest('hex');
+function openSafe(base,rel){
+ if(!safeRel(rel))throw Error('文件路径无效');let current=base;
+ for(const part of rel.split('/')){current=path.join(current,part);const st=fs.lstatSync(current);if(st.isSymbolicLink())throw Error('不能迁移软链接');}
+ const fd=fs.openSync(current,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);const st=fs.fstatSync(fd);if(!st.isFile()||st.nlink!==1){fs.closeSync(fd);throw Error('仅支持普通文件，不支持硬链接');}return {fd,st};
+}
+function content(base,rel,onChunk){const {fd,st}=openSafe(base,rel);try{const hash=crypto.createHash('sha256'),buffer=Buffer.allocUnsafe(1024*1024);let n,size=0;while((n=fs.readSync(fd,buffer,0,buffer.length,null))>0){hash.update(buffer.subarray(0,n));size+=n;onChunk?.(buffer,n)}const after=fs.fstatSync(fd);if(size!==st.size||st.size!==after.size||st.mtimeMs!==after.mtimeMs||st.ctimeMs!==after.ctimeMs)throw Error('源文件发生变化');return {size,sha256:hash.digest('hex')};}finally{fs.closeSync(fd)}}
+function list(base){const files=[];function walk(rel){for(const name of fs.readdirSync(path.join(base,rel)).sort()){const item=rel?rel+'/'+name:name,st=fs.lstatSync(path.join(base,item));if(st.isSymbolicLink())throw Error('共享工作区含软链接，请先人工处理');if(st.isDirectory())walk(item);else if(st.isFile()&&st.nlink===1)files.push(item);else throw Error('共享工作区含不支持的文件类型或硬链接')}}walk('');return files}
+function stopped(root){const lock=path.join(root,'.private/service.lock');if(!fs.existsSync(lock))return;const pid=Number(fs.readFileSync(lock,'utf8').trim());if(!Number.isInteger(pid)||pid<2)throw Error('服务锁无效');try{process.kill(pid,0)}catch(e){if(e.code==='ESRCH')return;throw Error('无法确认服务已停止')}throw Error('服务仍在运行，请先停止服务');}
+function known(settings,app,chat){return settings.groupAccess?.some(g=>g.app===app&&g.chat===chat)===true}
+function destination(root,app,chat,rel){return path.join(root,'.private','group-workspaces',scope(app,chat),rel)}
+function safeParents(root,target,{create=false}={}){
+ if(!inside(root,target))throw Error('目标路径越界');let current=root;for(const part of path.relative(root,path.dirname(target)).split(path.sep).filter(Boolean)){current=path.join(current,part);try{const st=fs.lstatSync(current);if(st.isSymbolicLink()||!st.isDirectory())throw Error('目标目录不安全')}catch(e){if(e.code==='ENOENT'&&create)fs.mkdirSync(current,{mode:0o700});else if(e.code==='ENOENT'&&!create)return;else throw e}}
+}
+export function previewMigration({source,appRoot,settings,assignments}){
+ const base=fs.realpathSync(source),root=fs.realpathSync(appRoot);if(!Array.isArray(assignments))throw Error('文件归属必须是数组');const inventory=list(base),available=new Set(inventory),seen=new Set(),selected=new Set(),items=[];
+ for(const a of assignments){if(!a||!safeRel(a.source)||!safeRel(a.target||a.source)||!available.has(a.source)||!known(settings,a.app,a.chat))throw Error('文件归属或群身份无效');const target=a.target||a.source,key=JSON.stringify([a.app,a.chat,target]);if(seen.has(key))throw Error('目标文件重复');seen.add(key);selected.add(a.source);const dest=destination(root,a.app,a.chat,target);safeParents(root,dest);if(existsEntry(dest))throw Error('目标文件已存在');items.push({source:a.source,app:a.app,chat:a.chat,target,...content(base,a.source)});}
+ return {format:'everbuddy-workspace-migration-v1',source:base,appRoot:root,items,unassigned:inventory.filter(x=>!selected.has(x))};
+}
+export function applyMigration({plan,settings}){
+ if(!plan||plan.format!=='everbuddy-workspace-migration-v1'||!Array.isArray(plan.items)||!plan.items.length)throw Error('迁移预览无效或没有待迁移文件');
+ const base=fs.realpathSync(plan.source),root=fs.realpathSync(plan.appRoot);if(base!==plan.source||root!==plan.appRoot)throw Error('来源或目标已变化');stopped(root);const seen=new Set();
+ for(const item of plan.items){if(!safeRel(item.source)||!safeRel(item.target)||!known(settings,item.app,item.chat)||!Number.isSafeInteger(item.size)||item.size<0||!/^[a-f0-9]{64}$/.test(item.sha256))throw Error('迁移预览无效');const key=JSON.stringify([item.app,item.chat,item.target]);if(seen.has(key))throw Error('目标文件重复');seen.add(key);const target=destination(root,item.app,item.chat,item.target);safeParents(root,target);if(existsEntry(target))throw Error('目标文件已存在');const now=content(base,item.source);if(now.sha256!==item.sha256||now.size!==item.size)throw Error('源文件在预览后发生变化');}
+ let copied=0;try{for(const item of plan.items){stopped(root);const target=destination(root,item.app,item.chat,item.target);safeParents(root,target,{create:true});const fd=fs.openSync(target,fs.constants.O_WRONLY|fs.constants.O_CREAT|fs.constants.O_EXCL|fs.constants.O_NOFOLLOW,0o600);let completed=false;try{const actual=content(base,item.source,(buffer,n)=>{let offset=0;while(offset<n)offset+=fs.writeSync(fd,buffer,offset,n-offset)});if(actual.sha256!==item.sha256||actual.size!==item.size)throw Error('源文件在复制期间发生变化');completed=true;copied++;}finally{fs.closeSync(fd);if(!completed)fs.unlinkSync(target)}}stopped(root)}catch(error){throw Error('迁移中断，已复制 '+copied+' 个文件；请先核对目标后继续',{cause:error})}return {copied,unassigned:plan.unassigned?.length??0};
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href){const [action,a,b]=process.argv.slice(2);if(action==='preview'&&a&&b){const input=JSON.parse(fs.readFileSync(a,'utf8'));const plan=previewMigration({source:input.source,appRoot:defaultRoot,settings:loadConfig(),assignments:input.assignments});fs.writeFileSync(b,JSON.stringify(plan,null,2)+'\n',{flag:'wx',mode:0o600});console.log(JSON.stringify({selected:plan.items.length,unassigned:plan.unassigned.length,preview:b}));}else if(action==='apply'&&a&&!b){const plan=JSON.parse(fs.readFileSync(a,'utf8'));if(fs.realpathSync(plan.appRoot)!==fs.realpathSync(defaultRoot))throw Error('预览不属于本安装');console.log(JSON.stringify(applyMigration({plan,settings:loadConfig()})));}else throw Error('用法：group-workspace-migration.mjs preview <归属配置 JSON> <新预览文件> | apply <预览文件>');}
