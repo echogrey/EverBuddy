@@ -72,3 +72,19 @@ test('SDK launches the configured local Codex with inherited environment and no 
  assert.equal(seen.argv.includes('--sandbox'),false);assert.equal(seen.argv.some(x=>x.includes('approval_policy=')),false);
  assert.ok(seen.argv.some(x=>x.includes('mcp_servers.everbuddy')));
 });
+
+test('selected personal context is confined to paired owner private calls and changes restart the thread',async t=>{
+ const path=await import('node:path');const dir=fs.mkdtempSync(path.join(os.tmpdir(),'everbuddy-personal-context-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,'context.md');fs.writeFileSync(file,'private sentinel one');const config=settings();config.privateRuntime.contextFiles=[file];validate(config);
+ const prompts=[],methods=[];const run=async input=>{prompts.push(input[0].text);return {events:(async function*(){yield {type:'thread.started',thread_id:'context-thread'};yield {type:'item.completed',item:{type:'agent_message',text:'ok'}};yield {type:'turn.completed'}})()}};
+ const agent=createAgent('context-test','token',{loadSettings:()=>config,syncAuth:()=>{},makeCodex:()=>({startThread:()=>{methods.push('start');return {runStreamed:run}},resumeThread:()=>{methods.push('resume');return {runStreamed:run}}})});
+ const privateOptions={chatType:'p2p',chatId:'context-private',sender:owner,threadId:'context-thread'};
+ await agent.run('hi',privateOptions);assert.match(prompts.at(-1),/private sentinel one/);
+ await agent.run('hi',privateOptions);assert.equal(methods.at(-1),'resume');
+ fs.writeFileSync(file,'private sentinel two');await agent.run('hi',privateOptions);assert.equal(methods.at(-1),'start');assert.match(prompts.at(-1),/private sentinel two/);
+ for(const o of [{chatType:'group',chatId:'context-group',sender:owner},{chatType:'p2p',chatId:'context-summary',sender:owner,summaryMode:true},{chatType:'p2p',chatId:'context-scheduled',sender:owner,scheduledTask:true}]){await agent.run('hi',o);assert.doesNotMatch(prompts.at(-1),/private sentinel/)}
+ fs.unlinkSync(file);await assert.rejects(agent.run('hi',privateOptions),/上下文文件不可读/);
+});
+test('personal context configuration requires absolute paths and bounded lists',()=>{
+ const c=settings();for(const value of [['relative'],['/tmp/a','/tmp/a'],Array(21).fill('/tmp/a'),[3]])assert.throws(()=>validate({...c,privateRuntime:{...c.privateRuntime,contextFiles:value}}),/私聊运行配置无效/);
+});

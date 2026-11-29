@@ -149,7 +149,8 @@
   "privateRuntime": {
     "mode": "local",
     "workingDirectory": "",
-    "codexPath": ""
+    "codexPath": "",
+    "contextFiles": []
   },
   "groupAccessDefault": "owner",
   "groupAccess": [],
