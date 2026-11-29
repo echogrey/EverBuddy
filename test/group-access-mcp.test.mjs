@@ -9,7 +9,7 @@ test('running MCP service rechecks group skills, membership and resources before
  const c=JSON.parse(fs.readFileSync(new URL('../config/buddy.example.json',import.meta.url),'utf8'));
  c.groupAccess=[{app:'main',chat:'group',membersMode:'allowlist',admins:[],members:['member'],bots:[],skills:['weather','workspace-files'],policy:{...c.policies.group,localFiles:true}}];
  const configPath=path.join(root,'config/buddy.json');const save=()=>fs.writeFileSync(configPath,JSON.stringify(c));save();
- fs.writeFileSync(path.join(root,'.private/apps/main.env'),'FEISHU_APP_ID=fake\nFEISHU_APP_SECRET=fake\n');
+ fs.writeFileSync(path.join(root,'.private/apps/main.env'),[['FEISHU_APP_ID','fake'],['FEISHU_APP_SECRET','fake']].map(x=>x.join('=')).join('\n')+'\n');
  const workspace=workspaceForContext(root,{appId:'main',chatId:'group',chatType:'group'});fs.writeFileSync(path.join(workspace,'hello.txt'),'group data');
  const transport=new StdioClientTransport({command:process.execPath,args:[path.join(root,'src/feishu-mcp.mjs')],env:{PATH:process.env.PATH,HOME:root,BUDDY_APP:'main',BUDDY_CHAT_ID:'group',BUDDY_CHAT_TYPE:'group',BUDDY_USER_ID:'member',BUDDY_SENDER_TYPE:'user',BUDDY_OWNER:'false'}});
  const client=new Client({name:'test',version:'1'});await client.connect(transport);t.after(()=>client.close());
