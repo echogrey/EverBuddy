@@ -1,0 +1,22 @@
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
+import {readGroupContextFiles} from '../src/group-context-files.mjs';import {createAgent} from '../src/agent.mjs';import {createGroupMemberAgent} from '../src/group-member-agent.mjs';import {validate} from '../src/config.mjs';
+function fixture(t){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'everbuddy-group-context-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));const one=path.join(dir,'a.md'),two=path.join(dir,'b.md');fs.writeFileSync(one,'GROUP_A_ONLY');fs.writeFileSync(two,'GROUP_B_ONLY');const c=JSON.parse(fs.readFileSync(new URL('../config/buddy.example.json',import.meta.url)));const rule=(chat,file)=>({app:'main',chat,membersMode:'all',admins:[],members:[],bots:[],contextFiles:[file]});c.groupAccess=[rule('group-a',one),rule('group-b',two)];validate(c);return {dir,one,two,c};}
+test('only the corresponding group reads configured files; unsafe or missing files fail closed',t=>{
+ const {dir,one,c}=fixture(t);assert.equal(readGroupContextFiles(c,'main','group-a').files[0].content,'GROUP_A_ONLY');assert.deepEqual(readGroupContextFiles(c,'other','group-a').files,[]);assert.deepEqual(readGroupContextFiles(c,'main','other').files,[]);
+ assert.throws(()=>validate({...c,groupAccess:[{...c.groupAccess[0],contextFiles:['relative']}]}),/群上下文/);const link=path.join(dir,'link');fs.symlinkSync(one,link);c.groupAccess[0].contextFiles=[link];assert.throws(()=>readGroupContextFiles(c,'main','group-a'),/不可读/);fs.unlinkSync(one);c.groupAccess[0].contextFiles=[one];assert.throws(()=>readGroupContextFiles(c,'main','group-a'),/不可读/);
+});
+test('owner group context is isolated and changes reset the model thread',async t=>{
+ const {one,c}=fixture(t),prompts=[],methods=[];const run=async input=>{prompts.push(input[0].text);return {events:(async function*(){yield {type:'thread.started',thread_id:'group-context-thread'};yield {type:'item.completed',item:{type:'agent_message',text:'ok'}};yield {type:'turn.completed'}})()}};
+ const agent=createAgent('main','token',{loadSettings:()=>c,syncAuth:()=>{},makeCodex:()=>({startThread:()=>{methods.push('start');return {runStreamed:run}},resumeThread:()=>{methods.push('resume');return {runStreamed:run}}})});const opt={chatType:'group',chatId:'group-a',sender:{id:'owner',type:'user',owner:true},threadId:'group-context-thread'};
+ await agent.run('hi',opt);assert.match(prompts.at(-1),/GROUP_A_ONLY/);assert.doesNotMatch(prompts.at(-1),/GROUP_B_ONLY/);await agent.run('hi',opt);assert.equal(methods.at(-1),'resume');fs.writeFileSync(one,'GROUP_A_CHANGED');await agent.run('hi',opt);assert.equal(methods.at(-1),'start');assert.match(prompts.at(-1),/GROUP_A_CHANGED/);
+ await agent.run('hi',{...opt,chatId:'group-b'});assert.match(prompts.at(-1),/GROUP_B_ONLY/);assert.doesNotMatch(prompts.at(-1),/GROUP_A_CHANGED/);await agent.run('hi',{...opt,chatType:'p2p',summaryMode:true});assert.doesNotMatch(prompts.at(-1),/GROUP_A_CHANGED/);
+});
+test('member does not execute a proposed tool after group context changes',async t=>{
+ const {one,c}=fixture(t);let called=false,closed=false;const broker={connect:async()=>{},list:async()=>[{name:'get_weather',inputSchema:{}}],call:async()=>{called=true},close:async()=>{closed=true}};
+ const agent=createGroupMemberAgent({getSettings:()=>c,makeBroker:()=>broker,makeContainer:()=>({run:async({prompt})=>{assert.match(prompt,/GROUP_A_ONLY/);assert.doesNotMatch(prompt,/GROUP_B_ONLY/);fs.writeFileSync(one,'changed');return {answer:'',tool:'get_weather',arguments_json:'{}'}}})});
+ await assert.rejects(agent.run('hi',{chatType:'group',chatId:'group-a',sender:{id:'member',type:'user'}}),/上下文已变化/);assert.equal(called,false);assert.equal(closed,true);
+});
+test('owner group response is rejected if its context changes during generation',async t=>{
+ const {one,c}=fixture(t);c.groupAccess[0].chat='owner-context-race';const agent=createAgent('main','token',{loadSettings:()=>c,syncAuth:()=>{},makeCodex:()=>({startThread:()=>({runStreamed:async()=>({events:(async function*(){fs.writeFileSync(one,'REVOKED');yield {type:'item.completed',item:{type:'agent_message',text:'old context result'}};yield {type:'turn.completed'}})()})})})});
+ await assert.rejects(agent.run('hi',{chatType:'group',chatId:'owner-context-race',sender:{id:'owner',type:'user',owner:true}}),/上下文已变化/);
+});
