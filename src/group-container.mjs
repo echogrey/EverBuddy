@@ -18,7 +18,7 @@ function docker(args,{input,signal,timeout=30000,host=''}={}){
 }
 function readAuth(){try{return fs.readFileSync(path.join(process.env.CODEX_HOME||path.join(os.homedir(),'.codex'),'auth.json'))}catch{throw Error('本机 Codex 登录信息不可用，无法启动群成员隔离环境')}}
 export function createGroupContainer({runDocker=docker,readCodexAuth=readAuth,image='everbuddy-member:dev',host=''}={}){
- return {async run({prompt,model,images=[],signal}){
+ return {async run({prompt,model,images=[],signal,webSearchEnabled=false}){
   const token=crypto.randomBytes(8).toString('hex'),name='everbuddy-member-'+token,proxy=name+'-proxy',volume=name+'-socket';let created=false,proxied=false,volumed=false;
   const run=(args,options={})=>runDocker(args,{...options,host});
   try{
@@ -38,7 +38,7 @@ export function createGroupContainer({runDocker=docker,readCodexAuth=readAuth,im
     if(!extension)throw Error('群图片格式或大小无效');
     const target='/tmp/group-image-'+i+extension;await run(['exec','-i','--user','501:1000',name,'sh','-c','cat > '+target],{input:data,signal});imageArgs.push('-i',target);
    }
-   const args=['exec','-i','--user','501:1000','-e','CODEX_HOME=/run/codex','-e','HOME=/run/codex','-e','HTTPS_PROXY=http://127.0.0.1:3128','-e','HTTP_PROXY=http://127.0.0.1:3128',name,'codex','exec','--json','--skip-git-repo-check','--ephemeral','-s','read-only','-c','features.shell_tool=false','-c','features.plugins=false','-c','features.remote_plugin=false','-c','features.skill_search=false','-c','web_search="disabled"',...(model?['-m',model]:[]),'--output-schema','/tmp/output-schema.json',...imageArgs,'-'];
+   const args=['exec','-i','--user','501:1000','-e','CODEX_HOME=/run/codex','-e','HOME=/run/codex','-e','HTTPS_PROXY=http://127.0.0.1:3128','-e','HTTP_PROXY=http://127.0.0.1:3128',name,'codex','exec','--json','--skip-git-repo-check','--ephemeral','-s','read-only','-c','features.shell_tool=false','-c','features.plugins=false','-c','features.remote_plugin=false','-c','features.skill_search=false','-c','features.code_mode=false','-c','features.code_mode_only=false','-c','web_search="'+(webSearchEnabled===true?'live':'disabled')+'"',...(model?['-m',model]:[]),'--output-schema','/tmp/output-schema.json',...imageArgs,'-'];
    const output=await run(args,{input:prompt,signal,timeout:540000});let answer='',complete=false;
    for(const line of output.split('\n').filter(Boolean)){let event;try{event=JSON.parse(line)}catch{throw Error('群成员隔离模型输出格式无效')}if(event.type==='turn.failed'||event.type==='error')throw Error('群成员隔离模型执行失败');if(event.type==='item.completed'&&event.item?.type==='agent_message')answer=event.item.text;if(event.type==='turn.completed')complete=true;}
    if(!complete||!answer)throw Error('群成员隔离模型未完成');

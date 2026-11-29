@@ -23,3 +23,9 @@ test('broker closes after connection failure and invalid contexts cannot run',as
  await assert.rejects(agent.run('x',{...options(),chatType:'p2p'}),/上下文无效/);
  await assert.rejects(agent.run('x',{...options(),chatId:'other'}),/未获授权/);
 });
+test('member web search policy is rechecked for each model step',async()=>{
+ const c=config(),search=[];c.groupAccess[0].webSearchEnabled=true;
+ const broker={connect:async()=>{},list:async()=>[{name:'get_weather',inputSchema:{}}],call:async()=>({content:[]}),close:async()=>{}};
+ const container={run:async({webSearchEnabled})=>{search.push(webSearchEnabled);if(search.length===1){c.groupAccess[0].webSearchEnabled=false;return {answer:'',tool:'get_weather',arguments_json:'{}'}}return {answer:'ok',tool:'',arguments_json:'{}'}}};
+ const agent=createGroupMemberAgent({getSettings:()=>c,makeBroker:()=>broker,makeContainer:()=>container});assert.equal(await agent.run('hi',options()),'ok');assert.deepEqual(search,[true,false]);
+});
