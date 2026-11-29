@@ -42,7 +42,7 @@ export class RequestPlan {
   if(this.plan.steps.some(s=>s.executor==='unclear'||s.status==='waiting_user')) throw Error('本轮有待澄清事项，先向用户确认，不能猜测执行归属');
   const step=this.plan.steps.find(s=>s.id===id);
   if(!step || step.status!=='pending' || step.kind!=='action') throw Error('请提供当前计划中待执行动作的task_step_id');
-  if(step.executor==='other' && name!=='mention_group') throw Error('此项是委托他人，不能由Slo代为执行；需用户确认后重新发起');
+  if(step.executor==='other' && name!=='mention_group') throw Error('此项是委托他人，不能由伙伴代为执行；需用户确认后重新发起');
   this.hasEffects=true;
  }
  async observe(event, stepId) {

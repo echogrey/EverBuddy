@@ -38,7 +38,7 @@ function tool(name,description,inputSchema,fn,readOnly=false){
 }
 if(planning){
  tool('set_task_plan','执行副作用前一次列全本轮独立交付项及执行主体；普通聊天不需要。归属有歧义设unclear并提出澄清问题；不是按标点拆分，也不增加权限。',{steps:z.array(z.object({id:z.string().min(1).max(40),goal:z.string().min(1).max(160),kind:z.enum(['action','answer']),executor:z.enum(['slo','other','unclear']),target:z.string().max(80).optional()})).min(1).max(8),question:z.string().max(400).optional()},a=>requestPlan.set(a),true);
- tool('update_task_step','根据工具证据逐项记录结果。completed仅表示Slo已执行；delegated仅表示成功转交，不代表对方完成。失败或受阻不能标完成。',{id:z.string().min(1).max(40),status:z.enum(['completed','delegated','failed','blocked','waiting_user']),reason:z.string().min(1).max(240)},a=>requestPlan.update(a),true);
+ tool('update_task_step','根据工具证据逐项记录结果。completed仅表示伙伴已执行；delegated仅表示成功转交，不代表对方完成。失败或受阻不能标完成。',{id:z.string().min(1).max(40),status:z.enum(['completed','delegated','failed','blocked','waiting_user']),reason:z.string().min(1).max(240)},a=>requestPlan.update(a),true);
 }
 if(!scheduled&&process.env.BUDDY_CHAT_TYPE==='group'&&process.env.BUDDY_BROKER_TOKEN){
  tool('list_mention_targets','列出当前群中已识别的成员及机器人ID',{ },()=>{const data=JSON.parse(fs.readFileSync(path.join(root,'.private',app.id,'state.json'),'utf8'));return mentionTargets(data,process.env.BUDDY_CHAT_ID);},true);

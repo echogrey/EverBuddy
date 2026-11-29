@@ -28,6 +28,6 @@ export function finishTask(record,{waitingUser=false,suppressed=false}={}){
 export function formatTask(record){
  const refs=record.operations.flatMap(o=>Object.entries(o.refs||{}).map(([k,v])=>k+': '+v));
  const labels={pending:'未完成',completed:'已执行',delegated:'已转交，非对方完成',failed:'失败',blocked:'受阻',waiting_user:'等待确认'};
- const steps=record.plan?.steps.map(s=>`- ${s.id} ${s.goal}（${s.executor==='other'?s.target:s.executor==='slo'?'Slo':'待确认执行人'}）：${labels[s.status]}${s.reason?'；'+s.reason:''}`).join('\n');
+ const steps=record.plan?.steps.map(s=>`- ${s.id} ${s.goal}（${s.executor==='other'?s.target:s.executor==='slo'?'伙伴':'待确认执行人'}）：${labels[s.status]}${s.reason?'；'+s.reason:''}`).join('\n');
  return `${record.id}\n目标：${record.goal}\n状态：${taskLabels[record.status]||record.status}\n阶段：${record.progress}\n工具：${record.operations.filter(o=>o.verification==='verified').length}项已回读验证；${record.operations.filter(o=>o.status!=='succeeded'||o.verification==='unverified').length}项需核查\n回复交付：${record.deliveries.filter(d=>d.verified).length}条已回读，${record.deliveries.filter(d=>!d.verified).length}条仅接口确认${steps?'\n交付项：\n'+steps:''}${record.plan?.question?'\n待澄清：'+record.plan.question:''}${refs.length?'\n'+refs.join('\n'):''}`;
 }

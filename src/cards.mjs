@@ -32,6 +32,6 @@ export class Cards {
   card.status='submitted';card.answer=answer.trim();this.store.save();
   const message={message_id:card.messageId,chat_id:card.chat,chat_type:card.topic||this.store.data.groups?.includes(card.chat)?'group':'p2p',message_type:'text',content:JSON.stringify({text:'我提交了交互卡片回答。问题：'+card.body+'\n我的回答：'+card.answer}),...(card.topic?{thread_id:card.topic,root_id:card.messageId}:{}),mentions:[{id:{open_id:this.bot.botOpenId}}]};
   this.bot.accept({sender:{sender_type:'user',sender_id:{open_id:card.user}},message});
-  return {toast:{type:'success',content:'已提交，Slo 会继续处理'},card:{type:'raw',data:buildCard({title:card.title,body:card.body+'\n\n**你的回答：** '+card.answer,choices:[],input:false,links:card.links||[]},value.buddy_card)}};
+  return {toast:{type:'success',content:'已提交，伙伴会继续处理'},card:{type:'raw',data:buildCard({title:card.title,body:card.body+'\n\n**你的回答：** '+card.answer,choices:[],input:false,links:card.links||[]},value.buddy_card)}};
  }
 }

@@ -1,11 +1,11 @@
-# Slo-Buddy
+# EverBuddy
 
 运行在本机的飞书 AI 伙伴服务，通过 Codex SDK 处理对话，并提供独立的人设、记忆、受控工具和定时任务。
 
 ```text
 飞书用户 / 群聊 / 话题
           ↕ 消息与卡片事件
-Slo-Buddy service（本机常驻）
+EverBuddy service（本机常驻）
     ├─ 配置中心 / 权限 / 排队 / 定时任务
     ├─ 本地记忆 / 背景知识 / 会话状态
     └─ Codex SDK ↔ 模型与受控 MCP 工具

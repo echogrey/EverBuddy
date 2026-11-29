@@ -2,7 +2,7 @@
 <html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#111413"><title>Slo-Buddy 配置中心</title>
+<meta name="theme-color" content="#111413"><title>EverBuddy 配置中心</title>
 <script>try{const t=localStorage.getItem("slo-buddy-theme");document.documentElement.dataset.theme=t==="light"?"light":"dark";}catch{}</script>
 <style>
 :root{color-scheme:dark;--canvas:#111413;--surface:#191e1b;--raised:#202722;--input:#121713;--ink:#edf2ee;--body:#c4cec6;--muted:#9aa89e;--line:#344238;--accent:#b6df85;--accent-ink:#18230f;--soft:#26351f;--hover:#263029;--radius:16px;--red:#ffada4;--danger-bg:#36211f;--sidebar:#151a17;--shadow:0 12px 36px #0002;--focus:#b6df85;--topbar:#111413f5}
@@ -23,7 +23,7 @@ button{border:1px solid var(--line);background:var(--raised);color:var(--ink);bo
 <body>
 <a class="skip" href="#content">跳至主要内容</a>
 <aside class="sidebar" aria-label="配置中心导航">
- <div class="brand"><span class="brand-mark" aria-hidden="true">s</span><div><h1>Slo-Buddy</h1><small>伙伴配置中心</small></div></div>
+ <div class="brand"><span class="brand-mark" aria-hidden="true">e</span><div><h1>EverBuddy</h1><small>伙伴配置中心</small></div></div>
  <nav aria-label="主要导航"><div class="nav-group">相处与能力</div>
  <button class="nav-button active" data-tab="persona" aria-current="page">性格与习惯</button>
  <button class="nav-button" data-tab="memory">记忆与知识</button>
@@ -34,13 +34,13 @@ button{border:1px solid var(--line);background:var(--raised);color:var(--ink);bo
  <button class="nav-button" data-tab="apps">飞书接入</button>
  <button class="nav-button" data-tab="logs">运行日志</button>
  <button class="nav-button" data-tab="companionship">主动相处</button></nav>
- <div class="sidebar-footer"><span class="sloth" aria-hidden="true">🦥</span><p>慢慢来，一起做好。</p><span>Think deeply. Build simply.</span></div>
+ <div class="sidebar-footer"><span class="sloth" aria-hidden="true">💬</span><p>慢慢来，一起做好。</p><span>Think deeply. Build simply.</span></div>
 </aside>
 <main><header class="topbar"><div class="breadcrumb"><span>配置中心</span><span id="currentPage">性格与习惯</span></div><div class="topbar-actions"><button class="theme-button" id="themeToggle" type="button" onclick="toggleTheme()" aria-label="切换到浅色外观">浅色外观</button><div class="connection" role="status"><span class="state-dot" id="connectionDot"></span><span id="connectionState">正在连接服务</span></div></div></header>
 <div class="content" id="content" tabindex="-1"><div id="status" role="status" aria-live="polite"></div>
 <div class="workspace-status" aria-label="实时运行概况"><div class="runtime-label"><span>运行状态</span><strong id="runtimeState">正在连接</strong></div><button class="runtime-item" type="button" data-jump="apps"><span>飞书接入</span><b id="runtimeApps">--</b></button><button class="runtime-item" type="button" data-jump="schedule"><span>定时任务</span><b id="runtimeJobs">--</b></button><button class="runtime-item" type="button" data-jump="schedule"><span>定时执行中</span><b id="runtimeRunning">--</b></button></div>
 <section class="page" id="persona" aria-labelledby="personaTitle">
- <header class="page-head"><span class="eyebrow">她的个性，由你慢慢塑造</span><h2 id="personaTitle">让她按你的方式相处</h2><p>从性格到每一次回应，定义你与 Slo 的相处方式。</p></header>
+ <header class="page-head"><span class="eyebrow">她的个性，由你慢慢塑造</span><h2 id="personaTitle">让她按你的方式相处</h2><p>从性格到每一次回应，定义你与伙伴的相处方式。</p></header>
  <div class="subtle-panel"><label class="toggle-row" for="inheritGlobalPersona">继承基础人设 <input id="inheritGlobalPersona" type="checkbox"></label><p class="base-state" id="basePersonaStatus"></p><p class="hint">来自 <code>~/.codex/AGENTS.md</code>，每次处理消息时重新读取。下面的设置作为补充，服务权限限制始终优先。</p></div>
  <div class="panel"><div class="panel-title"><h3>她是谁</h3><p>让性格和表达，保持熟悉的样子。</p></div>
  <div class="field"><label for="name">名字</label><input id="name" autocomplete="off"></div>
@@ -59,7 +59,7 @@ button{border:1px solid var(--line);background:var(--raised);color:var(--ink);bo
  <fieldset><legend>哪些会话发语音</legend><div id="voiceTargets"></div><p class="hint">每个私聊、群聊独立设置，同群各话题沿用群设置。未列出的会话默认关闭。</p></fieldset>
  <details class="explanation"><summary>什么时候只发文字？</summary><p>短篇闲聊最多 150 字。代码、表格、操作步骤、任务结果和进度通知默认只发文字。明确要求朗读时可放宽长度，单次最多 3000 字；代码和表格仍保留文字。群内主动搭话与线索跟进只发文字。</p><p>可以说“接下来只发文字”暂时关闭自己的语音回复，再说“恢复语音”。只影响你在当前会话的偏好。语音失败保留文字，停止或重启后不补发旧语音。</p></details>
  <div class="form-footer"><p class="hint">设置保存后，下一次回复生效。</p><button id="saveVoice" class="primary" type="button" onclick="saveVoiceSettings()">保存声音设置</button></div>
- <div class="field" style="margin-top:24px"><label for="voicePreviewText">试听文本</label><textarea id="voicePreviewText" rows="3" maxlength="150">豆豆，今天就先忙到这儿吧。去喝口水，伸个懒腰。今晚，树懒批准你提前下班。</textarea></div>
+ <div class="field" style="margin-top:24px"><label for="voicePreviewText">试听文本</label><textarea id="voicePreviewText" rows="3" maxlength="150">今天就先忙到这儿吧。去喝口水，伸个懒腰。记得给自己一点休息时间。</textarea></div>
  <p class="hint" id="voicePreviewHint">试听使用当前音色、模型和语速，会消耗 API 额度并计入每日上限。不会发送到飞书。</p><button id="previewVoice" type="button" aria-describedby="voicePreviewHint" onclick="previewVoice()">生成试听</button>
  <p id="voicePreviewStatus" role="status" aria-live="polite"></p><audio id="voicePreviewAudio" controls hidden aria-label="语音试听" style="width:100%;max-width:480px;margin-top:12px"></audio>
  <details class="explanation"><summary>最近语音记录</summary><div id="voiceRecent"></div></details>
@@ -71,7 +71,7 @@ button{border:1px solid var(--line);background:var(--raised);color:var(--ink);bo
  <fieldset><legend>相处设置</legend>
  <div class="switch-list"><label class="toggle-row" for="companionEnabled">启用主动相处<input id="companionEnabled" type="checkbox"></label><label class="toggle-row" for="companionCollect">允许保留日常相处线索<input id="companionCollect" type="checkbox"></label><label class="toggle-row" for="companionDryRun">试运行：只记录候选，不发送<input id="companionDryRun" type="checkbox"></label><label class="toggle-row" for="companionWeekends">周末也可以主动联系<input id="companionWeekends" type="checkbox"></label></div>
  <p class="hint">新功能默认关闭。试运行仍会在所选会话保留线索并调用模型；关闭试运行后才会真实发送。群内线索跟进会 @ 来源人物；随聊搭话不 @ 成员。</p>
- <div class="field" style="margin-top:20px"><label id="companionTargetsLabel">启用会话（可多选）</label><div id="companionTargets" role="group" aria-labelledby="companionTargetsLabel" class="companion-targets"></div><p class="hint">仅观察所选会话中的新真人文字，包括群里未 @ Slo 的发言；不自动回填历史。群主聊天与各话题独立。私聊仅限已配对用户。</p></div>
+ <div class="field" style="margin-top:20px"><label id="companionTargetsLabel">启用会话（可多选）</label><div id="companionTargets" role="group" aria-labelledby="companionTargetsLabel" class="companion-targets"></div><p class="hint">仅观察所选会话中的新真人文字，包括群里未 @ 伙伴的发言；不自动回填历史。群主聊天与各话题独立。私聊仅限已配对用户。</p></div>
  <div class="row"><div class="field"><label for="companionQuiet">停聊后提取（分钟）</label><input id="companionQuiet" type="number" min="1" max="30"></div><div class="field"><label for="companionBatch">持续聊天最长合并间隔（分钟）</label><input id="companionBatch" type="number" min="1" max="60"></div></div>
  <div class="row"><div class="field"><label for="companionCheck">主动检查间隔（分钟）</label><input id="companionCheck" type="number" min="5" max="1440"></div><div class="field"><label for="companionIdle">聊完至少等待（分钟）</label><input id="companionIdle" type="number" min="5" max="1440"></div></div>
  <div class="row"><div class="field"><label for="companionStart">可联系起始整点（北京时间）</label><input id="companionStart" type="number" min="0" max="23"></div><div class="field"><label for="companionEnd">可联系结束整点（不含）</label><input id="companionEnd" type="number" min="1" max="24"></div></div>
@@ -84,9 +84,9 @@ button{border:1px solid var(--line);background:var(--raised);color:var(--ink);bo
 </section>
 <section class="page" id="memory" hidden aria-labelledby="memoryTitle">
  <header class="page-head"><h2 id="memoryTitle">记忆与知识</h2><p>记住重要的小事，也为她补充理解世界的背景。</p></header>
- <fieldset><legend>长期记忆</legend><div class="row"><div class="field"><label for="memoryEngine">记忆引擎</label><select id="memoryEngine"><option value="slo">Slo Memory · 本地 SQLite</option><option value="mem0" disabled>Mem0 · 尚未接入</option></select></div><div class="field"><label class="toggle-row" for="memoryEnabled" style="margin-top:35px">启用长期记忆 <input type="checkbox" id="memoryEnabled"></label></div></div>
+ <fieldset><legend>长期记忆</legend><div class="row"><div class="field"><label for="memoryEngine">记忆引擎</label><select id="memoryEngine"><option value="slo">本地记忆 · SQLite</option><option value="mem0" disabled>Mem0 · 尚未接入</option></select></div><div class="field"><label class="toggle-row" for="memoryEnabled" style="margin-top:35px">启用长期记忆 <input type="checkbox" id="memoryEnabled"></label></div></div>
  <div class="actions"><button onclick="saveMemorySettings()">保存设置</button></div>
- <details class="explanation"><summary>什么时候记住，如何找回？</summary><p>由 Slo 理解自然表达并提取事实。明确要求记住时保存，更正或忘记时先查找对应记忆；普通闲聊和否定表达不保存。群内非所有者只能提交候选。每 10 轮完整对话或约 8000 字，后台更新会话摘要。</p><p>每次请求先按会话范围检索相关记忆；Slo 可主动改写查询再次检索。关闭后停止新增和检索，已有数据保留。背景知识单独生效。</p></details>
+ <details class="explanation"><summary>什么时候记住，如何找回？</summary><p>由伙伴理解自然表达并提取事实。明确要求记住时保存，更正或忘记时先查找对应记忆；普通闲聊和否定表达不保存。群内非所有者只能提交候选。每 10 轮完整对话或约 8000 字，后台更新会话摘要。</p><p>每次请求先按会话范围检索相关记忆；Slo 可主动改写查询再次检索。关闭后停止新增和检索，已有数据保留。背景知识单独生效。</p></details>
  <div class="query-block"><div class="panel-title"><h3>查询记忆</h3><p>记忆按会话隔离，请先选择群或私聊。</p></div><div class="row"><div class="field"><label for="memoryTarget">群或私聊</label><select id="memoryTarget" onchange="populateMemoryTopics()"></select></div><div class="field"><label for="memoryTopic">查询范围</label><select id="memoryTopic"></select></div></div><div class="query-line"><div class="field"><label for="memoryQuery">想找回什么？</label><input id="memoryQuery" placeholder="例如：上海、June、请求排队"></div><button onclick="queryLocalMemory()">查询记忆</button></div><div id="memoryQueryResults" class="query-results" aria-live="polite"></div></div></fieldset>
  <fieldset><legend>背景知识</legend><p class="muted" style="margin-bottom:20px">由你维护的固定背景，不会被自动记忆或摘要覆盖。</p><div class="row knowledge-grid"><div class="field"><label for="memoryPrivate">仅私聊可用</label><textarea id="memoryPrivate" maxlength="20000"></textarea><p class="hint">她与你私下相处时需要知道的事。</p></div><div class="field"><label for="memoryShared">私聊与群聊均可用</label><textarea id="memoryShared" maxlength="20000"></textarea><p class="hint">用于所有已启用群，请勿填写私人信息或密钥。</p></div></div><div class="form-footer"><div><p class="hint">每区最多 20000 字。</p><small id="memoryStatus"></small></div><button class="primary" onclick="saveKnowledge()">保存背景知识</button></div></fieldset>
 </section>
@@ -118,8 +118,8 @@ button{border:1px solid var(--line);background:var(--raised);color:var(--ink);bo
  <div class="form-footer"><p class="hint">白名单与开关共同决定实际可用范围。</p><button class="primary" onclick="savePolicies()">保存权限</button></div>
 </section>
 <section class="page" id="skills" hidden aria-labelledby="skillsTitle">
- <header class="page-head"><h2 id="skillsTitle">Skill 与工具</h2><p>把有用的能力，交到 Slo 手里。</p></header>
- <div class="panel"><div class="panel-title"><h3>已接入的能力</h3><p>独立安装在 Slo-Buddy 中，按当前会话的权限调用。</p></div><div class="skill-list">
+ <header class="page-head"><h2 id="skillsTitle">Skill 与工具</h2><p>把有用的能力，交到伙伴手里。</p></header>
+ <div class="panel"><div class="panel-title"><h3>已接入的能力</h3><p>独立安装在 EverBuddy 中，按当前会话的权限调用。</p></div><div class="skill-list">
  <article class="skill-item"><span class="skill-symbol" aria-hidden="true">≡</span><div><h4>群账本</h4><p>记录群成员之间的钱款、物品和人情，按人核账，支持部分归还和结清。</p><p class="hint">写入本群绑定的飞书文档，保留更正和结清记录。</p></div><span class="badge">已接入</span></article>
  <article class="skill-item"><span class="skill-symbol" aria-hidden="true">▧</span><div><h4>群图片收藏</h4><p>按要求定位群图片、结合上下文命名，保存到本群共享云盘。</p><p class="hint">仅向配置了共享目录、允许文档写入的群开放；由真人明确触发</p></div><span class="badge">已接入</span></article>
  <article class="skill-item"><span class="skill-symbol" aria-hidden="true">◷</span><div><h4>聊天提醒</h4><p>通过聊天创建、查询和取消一次性提醒；群内到点 @提出者。</p><p class="hint">重启保留；服务离线错过超过5分钟不补发</p></div><span class="badge">已接入</span></article>
@@ -137,7 +137,7 @@ button{border:1px solid var(--line);background:var(--raised);color:var(--ink);bo
  <div class="panel"><h3>执行记录</h3><p class="hint" style="margin:6px 0 18px">最多展示最近 50 条记录。任务删除后，历史执行记录仍会保留。</p><div id="runs" class="runs-list"></div></div><p class="hint">电脑在线时后台自动执行。离线错过超过 5 分钟的任务跳过，不集中补发；同一任务不会重叠。</p>
 </section>
 <section class="page" id="apps" hidden aria-labelledby="appsTitle">
- <header class="page-head"><h2 id="appsTitle">多个飞书应用，一个服务</h2><p>让 Slo 在不同的会话里，陪伴不同的人。</p></header><div id="appList"></div>
+ <header class="page-head"><h2 id="appsTitle">多个飞书应用，一个服务</h2><p>让伙伴在不同的会话里，陪伴不同的人。</p></header><div id="appList"></div>
  <details class="panel app-add"><summary style="font-size:16px;font-weight:600">添加飞书接入</summary><p class="hint" style="margin:12px 0 20px">密钥保存在本地 <code>.private/apps/&lt;ID&gt;.env</code>，不在网页显示。每个应用独立配对和记忆。填好凭证后点击“连接”，按提示完成配对。</p><div class="row"><div class="field"><label for="newAppId">应用 ID（英文内部标识）</label><input id="newAppId" placeholder="例如 work" autocomplete="off"></div><div class="field"><label for="newAppName">显示名称</label><input id="newAppName" placeholder="例如 Slo 工作伙伴" autocomplete="off"></div></div><div class="form-footer"><button class="primary" onclick="addApp()">添加应用配置</button></div></details>
 </section>
 <section class="page" id="logs" hidden aria-labelledby="logsTitle">
@@ -162,7 +162,7 @@ function emptyState(title,description){const e=document.createElement('div');e.c
 function localDate(value){if(!value)return '尚未执行';const date=new Date(value);return Number.isNaN(date.getTime())?String(value):date.toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'});}
 function renderJobs(c){
  $('jobCount').textContent=c.schedules.length+' 项';$('jobList').replaceChildren();
- if(!c.schedules.length)$('jobList').append(emptyState('还没有定时任务','创建一个问候或计划，让 Slo 在合适的时间出现。'));
+ if(!c.schedules.length)$('jobList').append(emptyState('还没有定时任务','创建一个问候或计划，让伙伴在合适的时间出现。'));
  for(const j of c.schedules){const card=document.createElement('article');card.className='job-card';const top=document.createElement('div');top.className='job-top';top.append(text('strong',j.name||j.id),badge(state.runs[j.id]?.status==='expired'?'已结束':j.enabled?'已启用':'已暂停',j.enabled?'':'neutral'));card.append(top);
  const parts=String(j.cron).split(' '),day=({'*':'每天','1-5':'工作日','1':'每周一'})[parts[4]],time=parts[1]?.padStart(2,'0')+':'+parts[0]?.padStart(2,'0');const meta=text('p',(j.runAt?'仅一次 '+localDate(j.runAt):(day?day+' '+time:j.cron))+' · '+(j.timezone||'Asia/Shanghai')+' · '+(j.type==='california-weather'?'美国天气与山火提醒':j.type==='diary'?'群日记':j.type==='proactive'?'条件随机闲聊':j.type==='weather'?'条件天气卡片':j.type==='agent'?'执行任务':'固定消息'));meta.className='job-meta';card.append(meta,text('p',j.prompt));
  const destination=text('p',(c.apps.find(a=>a.id===j.app)?.name||j.app)+' · '+j.chatId);destination.className='job-meta mono';card.append(destination);if(j.startAt||j.endAt){const range=text('p','有效期：'+(j.startAt||'不限')+' 至 '+(j.endAt||'不限')+'（结束时刻不含）');range.className='job-meta';card.append(range);}

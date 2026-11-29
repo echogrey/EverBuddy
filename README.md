@@ -1,6 +1,6 @@
 <div align="center">
 
-# Slo-Buddy
+# EverBuddy
 
 **An AI companion for Feishu. Run locally. Configure it your way.**
 
@@ -15,7 +15,7 @@ Conversations, scoped memory, controlled tools, and scheduled tasks — powered 
 
 </div>
 
-Slo-Buddy connects Feishu direct messages, group chats, and topics to a locally running AI service. It gives each installation its own personality, background knowledge, memory, permissions, and automations, managed through a local web console.
+EverBuddy, developed from Slo-Buddy, connects Feishu direct messages, group chats, and topics to a locally running AI service. It gives each installation its own personality, background knowledge, memory, permissions, and automations, managed through a local web console.
 
 It is a source-based application for people comfortable running a Node.js service. Model requests use your own Codex account; Feishu operations use your own application credentials.
 
@@ -38,11 +38,13 @@ Requests in the same conversation are processed sequentially, with up to 20 wait
 
 See [Proactive companionship · Default Harness](docs/COMPANIONSHIP.md) for configuration and behavior.
 
+This branch is a pre-release integration; production migration and shared repository ownership remain under review.
+
 ## Architecture
 
 ```mermaid
 flowchart TD
-    F[Feishu · Direct messages, groups, topics] <-->|Long connection · Messages and card events| S[Slo-Buddy service]
+    F[Feishu · Direct messages, groups, topics] <-->|Long connection · Messages and card events| S[EverBuddy service]
     W[Local web console] --> S
     S <--> M[Scoped history · SQLite memory · Background knowledge]
     S --> Q[Scheduler · Queues · Permission checks]
@@ -51,7 +53,7 @@ flowchart TD
     T --> R[Workspace · Feishu resources · Weather · Browser]
 ```
 
-The service handles identity, conversation scope, scheduling, and delivery. Codex handles model reasoning and tool selection. Tool access remains subject to Slo-Buddy policies and the permissions granted to the Feishu application.
+The service handles identity, conversation scope, scheduling, and delivery. Codex handles model reasoning and tool selection. Tool access remains subject to EverBuddy policies and the permissions granted to the Feishu application.
 
 ## Quick start
 
@@ -60,8 +62,8 @@ The service handles identity, conversation scope, scheduling, and delivery. Code
 You will need **Node.js 22 or later**, Git, a working Codex account, and a Feishu tenant where you can create and publish an application. macOS is the validated environment.
 
 ```sh
-git clone https://github.com/doudou0o/Slo-Buddy.git
-cd Slo-Buddy
+git clone -b june/everbuddy-neutral-brand https://github.com/echogrey/Slo-Buddy.git EverBuddy
+cd EverBuddy
 npm ci
 npm run setup
 ```
@@ -129,7 +131,7 @@ Third-party sites may block automation or require manual verification. The proje
 - **Local persistence:** configuration, conversation state, memory, authentication copies, and generated files are stored on your machine and excluded from Git.
 - **External processing:** relevant prompts, history, memory, and images may be sent to Codex. Messages and document operations go through Feishu; weather requests go to external weather services. Local hosting does not mean offline inference.
 - **Scoped context:** history and memory are separated by application, conversation, and topic. Shared group context is visible to participants in that scope.
-- **Explicit permissions:** local tools require Slo-Buddy authorization. Feishu resources also require platform permissions and access to the target resource.
+- **Explicit permissions:** local tools require EverBuddy authorization. Feishu resources also require platform permissions and access to the target resource.
 - **Bot loop controls:** optional bot-to-bot replies require an allowlist and use round and cooldown limits.
 - **Local administration:** the console binds to loopback. It has no multi-user login or enterprise role system; do not expose it directly to the public internet.
 

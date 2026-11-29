@@ -39,7 +39,7 @@
 npm test
 git status --short
 git add README.md docs src scripts skills test examples config/buddy.example.json package.json package-lock.json .gitignore
-git commit -m "Prepare distributable Slo-Buddy release"
+git commit -m "Prepare distributable EverBuddy release"
 npm run package
 ```
 
@@ -48,7 +48,7 @@ npm run package
 1. 从 `HEAD` 读取文件清单，只接受源码、测试、文档和明确的通用模板路径。
 2. 拒绝不在发布白名单中的路径，并扫描常见凭证、真实飞书 ID 和主机用户目录。
 3. 要求工作区干净，避免把未提交的实现误当成已发布。
-4. 使用 `git archive` 生成 `artifacts/releases/Slo-Buddy-v<版本>-<提交>.tar.gz`，附 SHA-256 校验文件，不包含 Git 历史。
+4. 使用 `git archive` 生成 `artifacts/releases/EverBuddy-v<版本>-<提交>.tar.gz`，附 SHA-256 校验文件，不包含 Git 历史。
 
 脚本检查是额外保护，不是通用的秘密识别保证。新增资源类型时应先明确是否可发布，再调整白名单。Git 忽略规则也无法撤销已经进入旧提交的数据，因此不要使用 `git add -f` 添加个人文件。
 

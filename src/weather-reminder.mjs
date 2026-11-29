@@ -29,11 +29,11 @@ export async function weatherReminder(weather,{fetchImpl=weatherFetch,preview=fa
  const details=[rain.length?'🌧️ **可能下雨**：'+hours(rain):'',snow.length?'❄️ **可能下雪**：'+hours(snow):'',wind.length?'💨 **大风时段**：'+hours(wind):'',thunder.length?'⛈️ **雷暴时段**：'+hours(thunder):'',hail.length?'🧊 **冰雹风险时段**：'+hours(hail):'',haze?'😷 **颗粒物偏高，存在霾风险**（PM2.5 预报 ≥150 μg/m³）':'',pollution?'😷 **重污染提醒**（US AQI 预报 ≥251，非中国 AQI）':'',airError?'空气质量暂未取得，本卡片仅依据天气预报。':''].filter(Boolean);
  if(!hazards.length)details.push('🌤️ 今天没有明显雨雪或大风，安心开启新的一天。');
  const tips=[(haze||pollution)?'空气不佳，减少户外运动；出门留意防护。':'',rain.length?'出门记得带伞，路滑慢些走。':'',snow.length?'注意保暖和路面结冰。':'',wind.length?'留意高空坠物，收好阳台物品。':''].filter(Boolean).join('');
- const greetings=['慢慢来，也能走得很远。今天也一起加油呀 🦥',(rain.length?'把伞带上，把好心情也带上。':'把好心情带上。')+'今天的你们也很棒 🌿','不必一早就满格，先吃好早餐，再一点点发光 ☀️'];
+ const greetings=['慢慢来，也能走得很远。今天也一起加油呀 🌿',(rain.length?'把伞带上，把好心情也带上。':'把好心情带上。')+'今天的你们也很棒 🌿','不必一早就满格，先吃好早餐，再一点点发光 ☀️'];
  const encouragement=severe?'⚠️ 预报有恶劣天气风险。条件允许的话，建议居家工作，减少不必要的外出；留意当地官方预警，安全第一。':greetings[Number(h.time[0].slice(8,10))%greetings.length];
  const ats=mentions.map(id=>'<at id="'+id+'"></at>').join(' ');
  const body=['**'+weather.city+' · '+h.time[0].slice(0,10)+'**','今日气温：'+data.daily?.temperature_2m_min?.[0]+'～'+data.daily?.temperature_2m_max?.[0]+' °C',...details,tips,encouragement,ats,preview?'🧪 **测试预览：仅发送到「我的测试」**':''].filter(Boolean).join('\n\n');
- const card=buildCard({title:(preview?'【测试】':'')+'Slo 的早间天气提醒'+(hazards.length?' · '+hazards.join(' / '):''),body},crypto.randomUUID());card.header.template=severe?'red':hazards.length?'orange':'green';if(weather.imageKey)card.elements.unshift({tag:'img',img_key:weather.imageKey,alt:{tag:'plain_text',content:'Slo 的天气早安插画'},mode:'fit_horizontal',preview:false});
+ const card=buildCard({title:(preview?'【测试】':'')+'早间天气提醒'+(hazards.length?' · '+hazards.join(' / '):''),body},crypto.randomUUID());card.header.template=severe?'red':hazards.length?'orange':'green';if(weather.imageKey)card.elements.unshift({tag:'img',img_key:weather.imageKey,alt:{tag:'plain_text',content:'天气早安插画'},mode:'fit_horizontal',preview:false});
  return {send:true,card,hazards,severe};
 }
 export async function runWeatherReminder(job,api,options={}) {
@@ -42,7 +42,8 @@ export async function runWeatherReminder(job,api,options={}) {
  let imageStatus='static';
  if(job.weather.generateDailyImage){
   try{
-   const prompt='画一张简洁温暖的横幅天气插画，用于早间飞书卡片。奶油白底、水彩、低饱和鼠尾草绿和浅蓝色，可爱棕色树懒。地点：'+job.weather.city+'。当天预报：'+(result.hazards.join('、')||'没有明显雨雪或大风')+'。'+(result.severe?'恶劣天气，树懒在温暖室内安全地工作，窗外表现对应的风雨雪。':(result.hazards.includes('霾风险')||result.hazards.includes('重污染'))?'树懒在室内，窗外轻微灰蒙，表现空气不佳，不夸张灾难。':result.hazards.includes('雪')?'表现轻柔雪花、围巾和保暖。':result.hazards.includes('雨')?'树懒撑伞，少量雨滴。':result.hazards.includes('大风')?'表现风吹树叶，树懒在室内喝热茶。':'表现平静舒适的早晨，树懒给伙伴加油。')+'不要文字、数字、图表或水印。不添加预报未提及的极端天气。';
+   const character=job.weather.characterDescription===undefined?'可爱棕色树懒':job.weather.characterDescription;
+   const prompt='画一张简洁温暖的横幅天气插画，用于早间飞书卡片。奶油白底、水彩、低饱和鼠尾草绿和浅蓝色。'+(character?'角色：'+character+'。':'')+'地点：'+job.weather.city+'。当天预报：'+(result.hazards.join('、')||'没有明显雨雪或大风')+'。'+(result.severe?'恶劣天气，角色在温暖室内安全地工作，窗外表现对应的风雨雪。':(result.hazards.includes('霾风险')||result.hazards.includes('重污染'))?'角色在室内，窗外轻微灰蒙，表现空气不佳，不夸张灾难。':result.hazards.includes('雪')?'表现轻柔雪花、围巾和保暖。':result.hazards.includes('雨')?'角色撑伞，少量雨滴。':result.hazards.includes('大风')?'表现风吹树叶，角色在室内喝热茶。':'表现平静舒适的早晨，温暖的早晨。')+'不要文字、数字、图表或水印。不添加预报未提及的极端天气。';
    const file=await (options.generate||generateImage)(prompt,{signal:AbortSignal.timeout(180000)});
    const form=new FormData();form.set('image_type','message');form.set('image',new Blob([fs.readFileSync(outputFile(root,file))]),'weather.png');
    const uploaded=await api.request('/im/v1/images',{method:'POST',body:form});if(!uploaded.image_key)throw Error('图片上传未返回标识');

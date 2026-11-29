@@ -1,6 +1,6 @@
 {
-  "name": "slo-buddy",
-  "version": "1.0.0",
+  "name": "everbuddy",
+  "version": "0.1.0-dev.0",
   "main": "index.js",
   "scripts": {
     "start": "node src/main.mjs",

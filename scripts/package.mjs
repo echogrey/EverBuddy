@@ -29,19 +29,19 @@ export function makePackage(directory=root,{sharedKnowledgeFile}={}){
  const version=JSON.parse(run(['show','HEAD:package.json'])).version;
  const revision=run(['rev-parse','--short=8','HEAD']).toString().trim();
  const output=path.join(directory,'artifacts/releases');fs.mkdirSync(output,{recursive:true,mode:0o700});
- let tar=run(['archive','--format=tar','--prefix=Slo-Buddy/','HEAD']);
+ let tar=run(['archive','--format=tar','--prefix=EverBuddy/','HEAD']);
  if(sharedKnowledgeFile){
   const knowledge=validateMemory({private:'',shared:fs.readFileSync(path.resolve(sharedKnowledgeFile),'utf8')});
   const payload=JSON.stringify(knowledge,null,2)+'\n';
   // Only explicitly supplied shared knowledge may carry member open_ids; all other guards remain.
   assertPublishable('examples/background-knowledge.json',payload.replace(/ou_[a-f0-9]{20,}/g,'MEMBER_ID'));
   const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'slo-knowledge-package-'));
-  try{const folder=path.join(temporary,'Slo-Buddy/examples');fs.mkdirSync(folder,{recursive:true});fs.writeFileSync(path.join(folder,'background-knowledge.json'),payload);const file=path.join(temporary,'release.tar');fs.writeFileSync(file,tar);
-   const append=spawnSync('tar',['-rf',file,'-C',temporary,'Slo-Buddy/examples/background-knowledge.json'],{env:{...process.env,COPYFILE_DISABLE:'1'}});if(append.status!==0)throw Error('背景知识打包失败');tar=fs.readFileSync(file);
+  try{const folder=path.join(temporary,'EverBuddy/examples');fs.mkdirSync(folder,{recursive:true});fs.writeFileSync(path.join(folder,'background-knowledge.json'),payload);const file=path.join(temporary,'release.tar');fs.writeFileSync(file,tar);
+   const append=spawnSync('tar',['-rf',file,'-C',temporary,'EverBuddy/examples/background-knowledge.json'],{env:{...process.env,COPYFILE_DISABLE:'1'}});if(append.status!==0)throw Error('背景知识打包失败');tar=fs.readFileSync(file);
   }finally{fs.rmSync(temporary,{recursive:true,force:true});}
  }
  const archive=gzipSync(tar);
- const filename='Slo-Buddy-v'+version+'-'+revision+(sharedKnowledgeFile?'-shared-knowledge':'')+'.tar.gz';const target=path.join(output,filename);
+ const filename='EverBuddy-v'+version+'-'+revision+(sharedKnowledgeFile?'-shared-knowledge':'')+'.tar.gz';const target=path.join(output,filename);
  fs.writeFileSync(target,archive);fs.writeFileSync(target+'.sha256',createHash('sha256').update(archive).digest('hex')+'  '+filename+'\n');
  return {target,files:files.length+(sharedKnowledgeFile?1:0),revision};
 }
