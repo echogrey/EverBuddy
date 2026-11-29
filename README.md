@@ -103,7 +103,7 @@ Open **[http://127.0.0.1:18343/](http://127.0.0.1:18343/)**. Connect your applic
 
 Start with a simple message. Enable additional capabilities only after basic messaging works.
 
-> New installations start with a blank personality, no inherited global persona, disabled Feishu connections and browser access, and paused schedule templates. Configure your own applications, groups, locations, and document destinations before enabling tasks.
+> New installations start with a blank profile, disabled Feishu connections and browser access, and paused schedule templates. The paired owner’s local Codex mode uses local instructions and configuration; groups use the restricted runtime. Configure your own applications, groups, locations, and document destinations before enabling tasks.
 
 ## Included skills
 
