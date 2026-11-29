@@ -94,7 +94,7 @@ button{border:1px solid var(--line);background:var(--raised);color:var(--ink);bo
  <header class="page-head"><h2 id="permissionsTitle">权限边界</h2><p>给予她需要的能力，也保留清晰、安心的边界。</p></header>
  <div class="subtle-panel"><h4>本人私聊的 Codex 环境</h4>
  <div class="field"><label for="privateRuntimeMode">运行模式</label><select id="privateRuntimeMode"><option value="local">使用本机 Codex 配置</option><option value="restricted">受限模式</option></select></div>
- <div class="field"><label for="privateRuntimeDirectory">本机工作目录（绝对路径；留空使用用户主目录）</label><input id="privateRuntimeDirectory" autocomplete="off" placeholder="例如 /Users/me/Projects"></div>
+ <div class="field"><label for="privateRuntimeDirectory">本机工作目录（绝对路径；留空使用用户主目录）</label><input id="privateRuntimeDirectory" autocomplete="off" placeholder="填写本机项目目录的绝对路径"></div>
  <div class="field"><label for="privateRuntimeCodexPath">Codex 程序路径（绝对路径；留空从系统 PATH 查找）</label><input id="privateRuntimeCodexPath" autocomplete="off" placeholder="后台服务找不到 Codex 时填写"></div>
  <p class="hint">本机模式仅用于已配对的本人私聊，使用系统路径中的 Codex 及本机权限、工具和 skills。该进程需能访问本机配置；如本机需要交互审批，飞书中的任务可能无法继续。群聊、摘要和定时任务仍使用受限模式。旧安装默认保持原有受限模式。</p>
  <p class="hint">下方本地文件与飞书开关约束内置工具；每个群使用独立的工作目录。本机模式还可以使用本机 Codex 本身已有的能力，请按信任范围配置。</p></div>
