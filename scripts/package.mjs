@@ -9,7 +9,7 @@ import {pathToFileURL} from 'node:url';
 import {root} from '../src/config.mjs';
 
 export function assertPublishable(name,content){
- const allowed=/^(?:\.gitignore|README\.md|package(?:-lock)?\.json|config\/buddy\.example\.json|examples\/(?:feishu\.env\.example|background-knowledge\.json)|docs\/[a-zA-Z0-9_-]+\.md|src\/[a-zA-Z0-9_-]+\.(?:mjs|html)|scripts\/[a-zA-Z0-9_-]+\.mjs|test\/[a-zA-Z0-9_-]+\.test\.mjs|skills\/[a-zA-Z0-9_-]+\/SKILL\.md)$/;
+ const allowed=/^(?:\.gitignore|README\.md|package(?:-lock)?\.json|config\/buddy\.example\.json|examples\/(?:feishu\.env\.example|background-knowledge\.json)|docs\/[a-zA-Z0-9_-]+\.md|src\/[a-zA-Z0-9_-]+\.(?:mjs|html)|scripts\/[a-zA-Z0-9_-]+\.mjs|test\/[a-zA-Z0-9_-]+\.test\.mjs|skills\/[a-zA-Z0-9_-]+\/SKILL\.md|infra\/member-sandbox\/(?:Dockerfile|bridge\.py|proxy\.py))$/;
  if(!allowed.test(name))throw Error('发布清单不允许此路径：'+name);
  if(/cli_[a-f0-9]{12,}|(?:ou|oc|om)_[a-f0-9]{20,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|\/Users\/[a-zA-Z0-9_-]+\//.test(content))throw Error('发现疑似真实身份、主机路径或密钥，请检查：'+name);
  if(/(?:FEISHU_APP_SECRET|OPENAI_API_KEY)[^\S\r\n]*=[^\S\r\n]*[^\s#\r\n]+/.test(content)||/sk-[A-Za-z0-9_-]{20,}/.test(content))throw Error('发现疑似凭证值，请检查：'+name);

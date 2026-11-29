@@ -1,4 +1,5 @@
 import {groupRole} from './group-access.mjs';
+import {createGroupMemberAgent} from './group-member-agent.mjs';
 import {companionshipMessage} from './companionship-delivery.mjs';
 import {CompanionBanter} from './companionship-banter.mjs';
 import {VoiceOutput} from './voice.mjs';
@@ -46,7 +47,7 @@ async function connect(a){
  if(apps.has(a.id))return;
  const creds=credentials(a);const api=new Feishu({root,appId:creds.FEISHU_APP_ID,appSecret:creds.FEISHU_APP_SECRET});const client=new lark.Client({appId:creds.FEISHU_APP_ID,appSecret:creds.FEISHU_APP_SECRET,loggerLevel:lark.LoggerLevel.error});
  const identity=await client.request({url:'/open-apis/bot/v3/info',method:'GET'});if(identity.code!==0||!identity.bot?.open_id)throw Error('应用身份验证失败：'+a.id);
- const store=new Store(path.join(privateDir,a.id));const agent=createAgent(a.id,brokerToken);
+ const store=new Store(path.join(privateDir,a.id));const agent=createAgent(a.id,brokerToken);const memberAgent=createGroupMemberAgent({appId:a.id,brokerToken});
  if(!Object.keys(store.data.chats||{}).length&&store.data.users.length){
   for(const [id]of Object.entries(store.data.seen).sort((a,b)=>b[1]-a[1]).slice(0,10)){
    try{const r=await api.request('/im/v1/messages/'+encodeURIComponent(id));const m=r.items?.find(m=>store.data.users.includes(m.sender?.id));
@@ -58,7 +59,7 @@ async function connect(a){
   const scope=memoryScope(a.id,{chat_id:o.chatId,chat_type:o.chatType,thread_id:o.topicId},o.sender?.id);const memoryContext=crypto.randomUUID();memoryRequests.set(memoryContext,{scope,owner:o.sender?.owner===true,browserPrivate:o.chatType==='p2p',sourceId:o.messageId,senderId:o.sender?.id,senderType:o.sender?.type,reportProgress:o.onUserProgress,recordTask:o.onTaskEvent});
   try{let decision;
    if(o.sender?.type==='bot'){decision=await decideBotReply({text,history:o.history,images:o.images,classify:prompt=>agent.run(prompt,{chatId:o.chatId,chatType:o.chatType,topicId:o.topicId,summaryMode:true,scopeTag:'bot-reply-gate',responseSchema:botReplySchema,signal:AbortSignal.any([o.signal,AbortSignal.timeout(60000)].filter(Boolean))})});log('bot_reply_decision',{app:a.id,chatId:o.chatId,decision:decision.decision,reason:decision.reason});if(decision.decision==='skip')return {text:'',silent:true,suppressed:true};}
-   const result=await agent.run(text,{...o,memoryContext,longMemory:loadConfig().memory?.enabled?memory.retrieve(scope,text):null,companionshipContext:companionship.context(companionshipStore.targetForSource(a.id,o.messageId)||{app:a.id,chat:o.chatId,type:o.chatType,topic:o.topicId||''})});return decision?{...(typeof result==='string'?{text:result}:result),mentionBot:decision.decision==='continue'}:result;
+   const runOptions={...o,memoryContext,longMemory:loadConfig().memory?.enabled?memory.retrieve(scope,text):null,companionshipContext:companionship.context(companionshipStore.targetForSource(a.id,o.messageId)||{app:a.id,chat:o.chatId,type:o.chatType,topic:o.topicId||''})};const member=o.chatType==='group'&&o.sender?.owner!==true;const runner=member&&loadConfig().groupSandbox?.mode==='container'?memberAgent:agent;const result=await runner.run(text,runOptions);return decision?{...(typeof result==='string'?{text:result}:result),mentionBot:decision.decision==='continue'}:result;
   }finally{memoryRequests.delete(memoryContext);}
  },o.signal)},send,botOpenId:identity.bot.open_id,shouldReply:({message,sender})=>{const t=companionshipStore.replyTarget(a.id,message,sender.sender_id.open_id);const b=companionshipStore.banterReplyTarget(a.id,message);return Boolean(t&&companionship.enabled(t)||b&&banter.enabled(b));},onObserved:({message,sender})=>{const reply=companionshipStore.replyTarget(a.id,message,sender.sender_id.open_id);const t=reply||companionshipTarget(a.id,message),event=companionshipEvent(message,sender);if(event){event.name ||= mentionTargets(store.data,message.chat_id).find(x=>x.id===event.sender)?.name||'';companionship.observe(t,event);banter.observe(t,event,{addressed:message.mentions?.some(m=>m.id?.open_id===identity.bot.open_id)||Boolean(companionshipStore.replyTarget(a.id,message,sender.sender_id.open_id)||companionshipStore.banterReplyTarget(a.id,message))});}},onConversation:({message,sender,senderInfo,text,answer})=>{
   if(senderInfo?.type!=='bot')banter.answered(companionshipTarget(a.id,message));

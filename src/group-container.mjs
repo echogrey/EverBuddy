@@ -1,0 +1,52 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {spawn} from 'node:child_process';
+
+const outputSchema={type:'object',additionalProperties:false,properties:{answer:{type:'string'},tool:{type:'string'},arguments_json:{type:'string'}},required:['answer','tool','arguments_json']};
+function docker(args,{input,signal,timeout=30000,host=''}={}){
+ return new Promise((resolve,reject)=>{
+  let output='',settled=false;const env={...process.env,...(host?{DOCKER_HOST:host}:{})};
+  const child=spawn('docker',args,{env,stdio:['pipe','pipe','pipe']});
+  const timer=setTimeout(()=>child.kill('SIGKILL'),timeout);const abort=()=>child.kill('SIGKILL');signal?.addEventListener('abort',abort,{once:true});
+  child.stdout.on('data',part=>{output+=part;if(output.length>2000000)child.kill('SIGKILL')});child.stderr.resume();
+  child.on('error',()=>{if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);reject(Error('隔离容器无法启动，请检查 Docker 和镜像'))});
+  child.on('close',code=>{if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);if(code!==0)reject(signal?.aborted?signal.reason:Error('隔离容器执行失败，请检查 Docker 和镜像'));else resolve(output)});
+  child.stdin.on('error',()=>{});child.stdin.end(input);
+ });
+}
+function readAuth(){try{return fs.readFileSync(path.join(process.env.CODEX_HOME||path.join(os.homedir(),'.codex'),'auth.json'))}catch{throw Error('本机 Codex 登录信息不可用，无法启动群成员隔离环境')}}
+export function createGroupContainer({runDocker=docker,readCodexAuth=readAuth,image='everbuddy-member:dev',host=''}={}){
+ return {async run({prompt,model,images=[],signal}){
+  const token=crypto.randomBytes(8).toString('hex'),name='everbuddy-member-'+token,proxy=name+'-proxy',volume=name+'-socket';let created=false,proxied=false,volumed=false;
+  const run=(args,options={})=>runDocker(args,{...options,host});
+  try{
+   await run(['image','inspect',image],{signal});
+   await run(['volume','create',volume],{signal});volumed=true;
+   await run(['run','-d','--rm','--name',proxy,'--network','bridge','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','64','--memory','128m','--mount','type=volume,src='+volume+',dst=/run/buddy-proxy',image,'python3','/opt/buddy-proxy/proxy.py'],{signal});proxied=true;
+   await run(['create','--rm','--name',name,'--network','none','--mount','type=volume,src='+volume+',dst=/run/buddy-proxy','--read-only','--tmpfs','/run/codex:rw,size=16m,mode=0700,uid=501,gid=1000','--tmpfs','/tmp:rw,size=64m,uid=501,gid=1000','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','128','--memory','768m',image,'sleep','600'],{signal});created=true;
+   await run(['start',name],{signal});let ready=false;
+   for(let i=0;i<40;i++){try{await run(['exec','--user','501:1000',name,'test','-S','/run/buddy-proxy/provider.sock'],{signal,timeout:3000});ready=true;break}catch(e){if(signal?.aborted)throw signal.reason;await new Promise(resolve=>setTimeout(resolve,100))}}
+   if(!ready)throw Error('群成员隔离模型通道未就绪');
+   await run(['exec','-d','--user','501:1000',name,'python3','/opt/buddy-proxy/bridge.py'],{signal});
+   await run(['exec','-i','--user','501:1000',name,'sh','-c','umask 077; cat > /run/codex/auth.json'],{input:readCodexAuth(),signal});
+   await run(['exec','-i','--user','501:1000',name,'sh','-c','cat > /tmp/output-schema.json'],{input:JSON.stringify(outputSchema),signal});
+   const imageArgs=[];for(const [i,data] of images.slice(0,10).entries()){
+    if(!Buffer.isBuffer(data)||data.length>12000000)throw Error('群图片格式或大小无效');
+    const extension=data.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))?'.png':data.subarray(0,3).equals(Buffer.from([255,216,255]))?'.jpg':data.subarray(0,4).toString()==='RIFF'&&data.subarray(8,12).toString()==='WEBP'?'.webp':data.subarray(0,3).toString()==='GIF'?'.gif':null;
+    if(!extension)throw Error('群图片格式或大小无效');
+    const target='/tmp/group-image-'+i+extension;await run(['exec','-i','--user','501:1000',name,'sh','-c','cat > '+target],{input:data,signal});imageArgs.push('-i',target);
+   }
+   const args=['exec','-i','--user','501:1000','-e','CODEX_HOME=/run/codex','-e','HOME=/run/codex','-e','HTTPS_PROXY=http://127.0.0.1:3128','-e','HTTP_PROXY=http://127.0.0.1:3128',name,'codex','exec','--json','--skip-git-repo-check','--ephemeral','-s','read-only','-c','features.shell_tool=false','-c','features.plugins=false','-c','features.remote_plugin=false','-c','features.skill_search=false','-c','web_search="disabled"',...(model?['-m',model]:[]),'--output-schema','/tmp/output-schema.json',...imageArgs,'-'];
+   const output=await run(args,{input:prompt,signal,timeout:540000});let answer='',complete=false;
+   for(const line of output.split('\n').filter(Boolean)){let event;try{event=JSON.parse(line)}catch{throw Error('群成员隔离模型输出格式无效')}if(event.type==='turn.failed'||event.type==='error')throw Error('群成员隔离模型执行失败');if(event.type==='item.completed'&&event.item?.type==='agent_message')answer=event.item.text;if(event.type==='turn.completed')complete=true;}
+   if(!complete||!answer)throw Error('群成员隔离模型未完成');
+   let result;try{result=JSON.parse(answer)}catch{throw Error('群成员隔离模型输出格式无效')}return result;
+  }finally{
+   if(created)await run(['rm','-f',name],{timeout:15000}).catch(()=>{});
+   if(proxied)await run(['rm','-f',proxy],{timeout:15000}).catch(()=>{});
+   if(volumed)await run(['volume','rm',volume],{timeout:15000}).catch(()=>{});
+  }
+ }};
+}

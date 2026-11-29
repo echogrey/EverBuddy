@@ -41,6 +41,7 @@
     "examples/",
     "docs/",
     "test/",
-    "README.md"
+    "README.md",
+    "infra/"
   ]
 }

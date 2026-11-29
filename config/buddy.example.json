@@ -152,5 +152,10 @@
     "codexPath": ""
   },
   "groupAccessDefault": "owner",
-  "groupAccess": []
+  "groupAccess": [],
+  "groupSandbox": {
+    "mode": "container",
+    "image": "everbuddy-member:dev",
+    "dockerHost": ""
+  }
 }

@@ -10,6 +10,8 @@ test('configuration center saves separate group roles and resource permissions',
  await page.locator('[data-tab="permissions"]').click();await page.selectOption('#groupMembersMode','allowlist');await page.fill('#groupAdmins','admin');await page.fill('#groupMembers','member');await page.fill('#groupBots','bot');
  await page.fill('#groupBackground','group facts');await page.fill('#groupPreferences','prefer concise replies');await page.uncheck('#groupSkill-weather');await page.check('#groupPolicyOverride');await page.check('#groupResource-documentRead');await page.fill('#groupAllowedDocuments','doc-a');
  await page.getByRole('button',{name:'保存此群设置'}).click();await page.waitForTimeout(100);
+ await page.fill('#groupSandboxImage','everbuddy-member:test');await page.fill('#groupSandboxHost','unix:///tmp/docker.sock');await page.getByRole('button',{name:'保存权限',exact:true}).click();await page.waitForTimeout(100);
+ assert.deepEqual(config.groupSandbox,{mode:'container',image:'everbuddy-member:test',dockerHost:'unix:///tmp/docker.sock'});
  assert.deepEqual(errors,[]);assert.equal(config.groupAccessDefault,'owner');assert.equal(config.groupAccess.length,1);
  const rule=config.groupAccess[0];assert.equal(rule.app,'main');assert.equal(rule.chat,'group');assert.equal(rule.membersMode,'allowlist');assert.deepEqual(rule.admins,['admin']);assert.deepEqual(rule.members,['member']);assert.deepEqual(rule.bots,['bot']);assert.equal(rule.background,'group facts');assert.equal(rule.preferences,'prefer concise replies');assert.equal(rule.skills.includes('weather'),false);assert.equal(rule.skills.includes('workspace-files'),true);assert.equal(rule.policy.documentRead,true);assert.deepEqual(rule.policy.allowedDocuments,['doc-a']);
 });
