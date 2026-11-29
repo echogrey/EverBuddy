@@ -14,3 +14,8 @@ export function groupRole(config,{appId,chatId,senderId,senderType,owner=false})
 export function allowedGroupSkills(config,appId,chatId){
  return config.groupAccess?.find(x=>x.app===appId&&x.chat===chatId)?.skills;
 }
+
+export function groupContext(config,appId,chatId){
+ const group=config.groupAccess?.find(x=>x.app===appId&&x.chat===chatId);
+ return {background:group?.background||'',preferences:group?.preferences||''};
+}

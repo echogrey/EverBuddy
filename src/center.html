@@ -105,6 +105,8 @@ button{border:1px solid var(--line);background:var(--raised);color:var(--ink);bo
  <div class="field"><label for="groupMembersMode">成员使用范围</label><select id="groupMembersMode"><option value="owner">仅所有者与指定管理员</option><option value="allowlist">指定成员</option><option value="all">所有群成员</option></select></div>
  <div class="row"><div class="field"><label for="groupAdmins">管理员</label><textarea id="groupAdmins"></textarea></div><div class="field"><label for="groupMembers">指定成员</label><textarea id="groupMembers"></textarea></div></div>
  <div class="field"><label for="groupBots">允许的机器人</label><textarea id="groupBots"></textarea><p class="hint">机器人还必须通过下方全局白名单、轮次和冷却限制。</p></div>
+ <div class="field"><label for="groupBackground">本群背景</label><textarea id="groupBackground" maxlength="20000" placeholder="可供本群成员共同使用的事实与资料"></textarea></div>
+ <div class="field"><label for="groupPreferences">本群相处与工作偏好</label><textarea id="groupPreferences" maxlength="20000" placeholder="例如文档默认位置、回复风格"></textarea><p class="hint">只在当前群使用；不要填写其他群或私聊的私人内容。偏好不会增加工具权限。</p></div>
  <p>此群可使用的内置 skills</p><div id="groupSkills" class="switch-list"></div><p class="hint">群账本需要同时启用飞书文档 skill，并配置文档访问权限。</p>
  <label class="toggle-row" for="groupPolicyOverride">使用此群独立资源设置<input id="groupPolicyOverride" type="checkbox"></label>
  <div id="groupResourceFields" class="switch-list"></div>
@@ -233,6 +235,7 @@ function showGroupAccess(){
  $('groupMembersMode').value=entry?.membersMode||state.config.groupAccessDefault||'all';
  for(const [id,key] of [['groupAdmins','admins'],['groupMembers','members'],['groupBots','bots']])$(id).value=(entry?.[key]||[]).join('\n');
  const skills=$('groupSkills');skills.replaceChildren();for(const name of groupSkillNames){const label=text('label',name),input=document.createElement('input');label.className='toggle-row';input.type='checkbox';input.id='groupSkill-'+name;input.checked=!entry?.skills||entry.skills.includes(name);label.prepend(input);skills.append(label)}
+ $('groupBackground').value=entry?.background||'';$('groupPreferences').value=entry?.preferences||'';
  $('groupPolicyOverride').checked=Boolean(entry?.policy);const p=entry?.policy||state.config.policies.group;
  const fields=$('groupResourceFields');fields.replaceChildren();
  for(const key of groupResourceKeys){const label=text('label',groupResourceLabels[key]),input=document.createElement('input');label.className='toggle-row';input.type='checkbox';input.id='groupResource-'+key;input.checked=Boolean(p[key]);label.prepend(input);fields.append(label)}
@@ -240,7 +243,7 @@ function showGroupAccess(){
 }
 async function saveGroupAccess(){try{
  const [app,chat]=JSON.parse($('groupAccessTarget').value||'[]');if(!app||!chat)throw Error('请先选择已登记群');
- const entry={app,chat,membersMode:$('groupMembersMode').value,admins:splitIds('groupAdmins'),members:splitIds('groupMembers'),bots:splitIds('groupBots'),skills:groupSkillNames.filter(name=>$('groupSkill-'+name).checked)};
+ const entry={app,chat,membersMode:$('groupMembersMode').value,admins:splitIds('groupAdmins'),members:splitIds('groupMembers'),bots:splitIds('groupBots'),skills:groupSkillNames.filter(name=>$('groupSkill-'+name).checked),background:$('groupBackground').value,preferences:$('groupPreferences').value};
  if($('groupPolicyOverride').checked){entry.policy={allowAllDocuments:false,allowedDocuments:splitIds('groupAllowedDocuments'),allowedFolders:splitIds('groupAllowedFolders')};for(const key of groupResourceKeys)entry.policy[key]=$('groupResource-'+key).checked;}
  state.config.groupAccessDefault=$('groupAccessDefault').value;state.config.groupAccess=[...(state.config.groupAccess||[]).filter(g=>g.app!==app||g.chat!==chat),entry];await persist();
  }catch(e){notify(e.message)}}
