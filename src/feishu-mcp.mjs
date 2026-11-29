@@ -1,4 +1,5 @@
 import {executeTaskTool} from './task-tool.mjs';
+import {workspaceForContext} from './scoped-workspace.mjs';
 import {RequestPlan} from './request-plan.mjs';
 import crypto from 'node:crypto';
 import {archiveTarget,archiveImages,saveArchiveImage} from './image-archive.mjs';
@@ -11,8 +12,9 @@ import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';import {StdioS
 import {mentionTargets} from './mentions.mjs';
 import {deliverImage} from './image-delivery.mjs';
 import {generateImage} from './image-worker.mjs';
-import {loadConfig,credentials,root} from './config.mjs';import {policyFor,checkDocument,checkFolder,localPath,canWriteLocal,writeLocalText} from './policy.mjs';import {Feishu} from './feishu.mjs';
+import {loadConfig,credentials,root} from './config.mjs';import {policyFor,checkDocument,checkFolder,readLocalText,canWriteLocal,writeLocalText} from './policy.mjs';import {Feishu} from './feishu.mjs';
 const config=loadConfig();const app=config.apps.find(a=>a.id===process.env.BUDDY_APP);if(!app)throw Error('未知应用');const creds=credentials(app);const scheduled=process.env.BUDDY_SCHEDULED==='true';const policy={...policyFor(config,process.env.BUDDY_CHAT_TYPE),...(scheduled?{documentWrite:false,localFileWrite:false,imageGeneration:false}:{})};const api=new Feishu({root,appId:creds.FEISHU_APP_ID,appSecret:creds.FEISHU_APP_SECRET});
+const workspace=policy.localFiles?workspaceForContext(root,{appId:app.id,chatId:process.env.BUDDY_CHAT_ID,chatType:process.env.BUDDY_CHAT_TYPE}):null;
 const server=new McpServer({name:'slo-buddy-tools',version:'1.0.0'});
 async function recordTask(event){
  if(!process.env.BUDDY_MEMORY_CONTEXT||scheduled)return;
@@ -93,8 +95,8 @@ if(policy.documentRead){tool('download_document_media','下载白名单文档里
  const tokens=[];const walk=v=>{if(v&&typeof v==='object')for(const [k,x]of Object.entries(v)){if((k==='token'||k==='file_token')&&typeof x==='string')tokens.push(x);else if(typeof x==='object')walk(x);}};walk(r.items);found=tokens.includes(a.file_token);if(found||!r.has_more)break;page=r.page_token;}while(page);
  if(!found)throw Error('素材不属于获准文档');const data=await api.request('/drive/v1/medias/'+encodeURIComponent(a.file_token)+'/download',{binary:true});const dir=path.join(root,'artifacts/document-media');fs.mkdirSync(dir,{recursive:true,mode:0o700});const target=path.join(dir,path.basename(a.file_token));fs.writeFileSync(target,data,{mode:0o600});return {path:target};
  });}
-if(policy.localFiles){tool('list_local_files','列出允许工作目录下的文件，相对路径，限制深度及数量',{directory:z.string().default('.'),query:z.string().max(200).default('')},a=>listFiles(policy,a.directory,a.query),true);tool('search_local_files','按字面文本搜索允许目录中的文本文件，返回匹配行',{query:z.string().min(1).max(200),directory:z.string().default('.')},a=>searchFiles(policy,a.query,a.directory),true);tool('read_local_file','读取允许工作目录中的文本文件',{path:z.string()},a=>{const file=localPath(policy,a.path);if(fs.statSync(file).size>200000)throw Error('文本文件过大');return {text:fs.readFileSync(file,'utf8')};},true);}
-if(canWriteLocal(policy,process.env.BUDDY_CHAT_TYPE))tool('write_local_file','按明确要求创建或修改 workspace 内的文本文件，不能执行代码',{path:z.string(),text:z.string().max(200000)},a=>writeLocalText(policy,process.env.BUDDY_CHAT_TYPE,a.path,a.text));
+if(policy.localFiles){tool('list_local_files','列出允许工作目录下的文件，相对路径，限制深度及数量',{directory:z.string().default('.'),query:z.string().max(200).default('')},a=>listFiles(policy,a.directory,a.query,workspace),true);tool('search_local_files','按字面文本搜索允许目录中的文本文件，返回匹配行',{query:z.string().min(1).max(200),directory:z.string().default('.')},a=>searchFiles(policy,a.query,a.directory,workspace),true);tool('read_local_file','读取允许工作目录中的文本文件',{path:z.string()},a=>({text:readLocalText(policy,a.path,workspace)}),true);}
+if(canWriteLocal(policy,process.env.BUDDY_CHAT_TYPE))tool('write_local_file','按明确要求创建或修改 workspace 内的文本文件，不能执行代码',{path:z.string(),text:z.string().max(200000)},a=>writeLocalText(policy,process.env.BUDDY_CHAT_TYPE,a.path,a.text,workspace));
 if(canWriteLocal(policy,process.env.BUDDY_CHAT_TYPE)&&process.env.BUDDY_CHAT_TYPE!=='group'){tool('write_output_file','创建可交付的文本附件',{filename:z.string().regex(/^[a-zA-Z0-9_.-]+$/),text:z.string().max(200000)},a=>writeLocalText(policy,process.env.BUDDY_CHAT_TYPE,a.filename,a.text,path.join(root,'artifacts')));tool('send_attachment','发送本地artifacts中的附件至当前会话',{path:z.string(),as_image:z.boolean().default(false)},a=>api.sendFile(process.env.BUDDY_CHAT_ID,a.path,a.as_image,{replyToMessageId:process.env.BUDDY_REPLY_MESSAGE_ID}));}
 
 if(policy.imageGeneration){

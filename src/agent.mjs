@@ -1,5 +1,6 @@
 import {requestExecutionRules,planNotice} from './request-plan.mjs';
 import {useLocalPrivateRuntime,localPrivateThreadOptions} from './personal-runtime.mjs';
+import {workspaceForContext} from './scoped-workspace.mjs';
 import {browserAllowed} from './browser.mjs';
 import {syncCodexAuth} from './codex-auth.mjs';
 import {skillCatalog} from './buddy-skills.mjs';
@@ -11,7 +12,7 @@ import {loadMemory,contextKnowledge} from './memory.mjs';
 export {root};
 export function createAgent(appId='main',brokerToken='',dependencies={}) {
  return {async run(text,{threadId,signal,chatId='',chatType='p2p',topicId='',replyToMessageId='',longMemory=null,companionshipContext=null,taskContext=[],memoryContext='',toolPort=null,summaryMode=false,scheduledTask=false,responseSchema,scopeTag='',images=[],sender={},history=[],onThread=()=>{},onProgress=()=>{},onTiming=()=>{}}={}){
-  const settings=(dependencies.loadSettings||loadConfig)();const localPrivate=useLocalPrivateRuntime(settings,{chatType,sender,summaryMode,scheduledTask});const started=Date.now();const policy={...policyFor(settings,chatType),...(scheduledTask?{localFileWrite:false,documentWrite:false,imageGeneration:false}:{})};const localAccess=summaryMode?{}:policy.localFiles?{[path.join(root,'workspace')]:canWriteLocal(policy,chatType)?'write':'read'}:{};
+  const settings=(dependencies.loadSettings||loadConfig)();const localPrivate=useLocalPrivateRuntime(settings,{chatType,sender,summaryMode,scheduledTask});const started=Date.now();const policy={...policyFor(settings,chatType),...(scheduledTask?{localFileWrite:false,documentWrite:false,imageGeneration:false}:{})};const workspace=policy.localFiles&&!summaryMode?workspaceForContext(root,{appId,chatId,chatType}):null;const localAccess=workspace?{[workspace]:canWriteLocal(policy,chatType)?'write':'read'}:{};
   const scope=crypto.createHash('sha256').update(appId+':'+chatId+':'+chatType+(topicId?':'+topicId:'')+(summaryMode?':summary':'')+(scopeTag?':'+scopeTag:'')).digest('hex').slice(0,24);
   const home=path.join(root,'.private/codex',scope);fs.mkdirSync(home,{recursive:true,mode:0o700});
   // Restricted contexts never inherit desktop plugins, MCP servers, skills or instructions.

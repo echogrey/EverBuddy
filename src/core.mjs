@@ -146,7 +146,7 @@ export class Bot {
     if (!media && (m.message_type !== 'text' || !text)) { await reply('暂不支持这类消息。可以发送文字、图片或图文消息；群内请 @智能体。'); return; }
     if (text.length > 20000) { await reply('这条消息太长，请拆成几条发送。'); return; }
     if (['/help', '帮助'].includes(text)) {
-      await reply('私聊直接发送任务，群里请先 @智能体。\n/status 或 查看进度：查看当前任务\n/tasks：查看本会话最近5项任务与交付证据\n/stop 或 停止任务：停止执行\n/new 或 新建会话：清空会话上下文\n/ping：检查服务\n工作目录：Slo-Buddy/workspace。请求按会话排队，/stop 同时取消此前排队请求。私聊仅响应已配对用户；所有者首次在群内 @ 后，群成员也可 @ 使用。每个群共享上下文，与私聊隔离。群内回复对群成员可见。'); return;
+      await reply('私聊直接发送任务，群里请先 @智能体。\n/status 或 查看进度：查看当前任务\n/tasks：查看本会话最近5项任务与交付证据\n/stop 或 停止任务：停止执行\n/new 或 新建会话：清空会话上下文\n/ping：检查服务\n内置文件工具使用当前会话的工作目录，群聊按群隔离。请求按会话排队，/stop 同时取消此前排队请求。私聊仅响应已配对用户；所有者首次在群内 @ 后，群成员也可 @ 使用。每个群共享上下文，与私聊隔离。群内回复对群成员可见。'); return;
     }
     if (text === '/ping') { await reply('pong · Slo-Buddy 在线'); return; }
     if (text === '/tasks') {
