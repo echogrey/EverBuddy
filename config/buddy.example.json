@@ -148,5 +148,7 @@
     "mode": "local",
     "workingDirectory": "",
     "codexPath": ""
-  }
+  },
+  "groupAccessDefault": "owner",
+  "groupAccess": []
 }

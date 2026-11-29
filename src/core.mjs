@@ -45,8 +45,8 @@ export class Store {
 }
 
 export class Bot {
-  constructor({ store, agent, send, prepareMedia, onFinalResponse = async () => {}, addThinking = async () => null, removeThinking = async () => {}, resolveSender = async () => null, onConversation = () => {}, onObserved = () => {}, shouldReply = () => false, prepareContext = async () => ({text:"",images:[]}), historyLimit = () => 40, botMessages = () => defaultBotMessages, botOpenId = '', allowedUsers = [], timeoutMs = 600000, log = () => {} }) {
-    Object.assign(this, { store, agent, send, prepareMedia, addThinking, removeThinking, resolveSender, prepareContext, onConversation, onObserved, shouldReply, historyLimit, botMessages, botOpenId, allowedUsers, timeoutMs, log });
+  constructor({ store, agent, send, prepareMedia, onFinalResponse = async () => {}, addThinking = async () => null, removeThinking = async () => {}, resolveSender = async () => null, onConversation = () => {}, onObserved = () => {}, shouldReply = () => false, prepareContext = async () => ({text:"",images:[]}), historyLimit = () => 40, botMessages = () => defaultBotMessages, groupAccess = () => 'member', botOpenId = '', allowedUsers = [], timeoutMs = 600000, log = () => {} }) {
+    Object.assign(this, { store, agent, send, prepareMedia, addThinking, removeThinking, resolveSender, prepareContext, onConversation, onObserved, shouldReply, historyLimit, botMessages, groupAccess, botOpenId, allowedUsers, timeoutMs, log });
     this.onFinalResponse=onFinalResponse;
     this.active = new Map();
     this.pending = new Set();
@@ -59,6 +59,7 @@ export class Bot {
     const { message: m, sender } = event ?? {};
     const user = sender?.sender_id?.open_id;
     if (!m?.message_id || !m.chat_id || !user || !['user','bot'].includes(sender.sender_type) || !['p2p', 'group'].includes(m.chat_type)) return;
+    if(m.chat_type==='group'){const owner=sender.sender_type==='user'&&(this.allowedUsers.length?this.allowedUsers:this.store.data.users).includes(user);if(!owner&&!this.groupAccess({chatId:m.chat_id,senderId:user,senderType:sender.sender_type,owner}))return;}
     if(sender.sender_type==='user'&&(m.chat_type==='group'?this.store.data.groups?.includes(m.chat_id):(this.allowedUsers.length?this.allowedUsers:this.store.data.users).includes(user))){
       try{this.onObserved({message:m,sender});}catch(error){this.log('companionship_observe_failed',{error:error.message});}
     }
@@ -103,6 +104,8 @@ export class Bot {
     const key = conversationKey(m,user);
     const isBot = sender.sender_type === 'bot';
     const owner = !isBot && (this.allowedUsers.length ? this.allowedUsers.includes(user) : this.store.data.users.includes(user));
+    const role=m.chat_type==='group'?this.groupAccess({chatId:m.chat_id,senderId:user,senderType:sender.sender_type,owner}):null;
+    if(m.chat_type==='group'&&!owner&&!role)return;
     this.store.data.groups ??= [];
     this.store.data.history ??= {};
     if (m.chat_type === 'group' && owner && !this.store.data.groups.includes(m.chat_id)) {
@@ -158,7 +161,7 @@ export class Bot {
       if(record){await reply(formatTask(record)+`\n等待处理：${this.queueCounts.get(key)||0}条`);return;}
       await reply((job ? `状态：${job.status}\n${job.progress ?? ''}\n开始时间：${job.startedAt}` : '目前没有任务。')+`\n等待处理：${this.queueCounts.get(key)||0}条`); return;
     }
-    if (m.chat_type === 'group' && !owner && ['/stop', '停止任务', '/new', '新建会话'].includes(text)) { await reply('只有所有者可以停止群任务或清空群上下文。'); return; }
+    if (m.chat_type === 'group' && !owner && role!=='admin' && ['/stop', '停止任务', '/new', '新建会话'].includes(text)) { await reply('只有所有者可以停止群任务或清空群上下文。'); return; }
     if (['/stop', '停止任务'].includes(text)) {
       const active = this.active.get(key);
       this.epochs.set(key,(this.epochs.get(key)||0)+1);
@@ -198,7 +201,7 @@ export class Bot {
       let name = sender.name || null;
       try { if (!isBot) name ||= await this.resolveSender(user, m.chat_id, m.chat_type); }
       catch (error) { this.log('sender_lookup_failed', { error: error.message }); }
-      const senderInfo = { id: user, name: name || (isBot ? '其他智能体' : '未获取姓名的成员'), type: isBot ? 'bot' : 'user', owner };
+      const senderInfo = { id: user, name: name || (isBot ? '其他智能体' : '未获取姓名的成员'), type: isBot ? 'bot' : 'user', owner, ...(role?{groupRole:role}:{}) };
       const history = this.store.data.history[key] || [];
       const result = await this.agent.run(prepared.text, {
         taskContext:(this.store.data.taskRecords[key]||[]).filter(r=>r.id!==job.id).slice(-3).map(formatTask),
