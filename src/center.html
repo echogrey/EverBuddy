@@ -114,7 +114,7 @@ button{border:1px solid var(--line);background:var(--raised);color:var(--ink);bo
  <div class="field"><label for="groupBots">允许的机器人</label><textarea id="groupBots"></textarea><p class="hint">机器人还必须通过下方全局白名单、轮次和冷却限制。</p></div>
  <div class="field"><label for="groupBackground">本群背景</label><textarea id="groupBackground" maxlength="20000" placeholder="可供本群成员共同使用的事实与资料"></textarea></div>
  <div class="field"><label for="groupPreferences">本群相处与工作偏好</label><textarea id="groupPreferences" maxlength="20000" placeholder="例如文档默认位置、回复风格"></textarea><p class="hint">只在当前群使用；不要填写其他群或私聊的私人内容。偏好不会增加工具权限。</p></div>
- <label class="toggle-row" for="groupWebSearch">允许此群成员使用公开网页搜索<input id="groupWebSearch" type="checkbox"></label><p class="hint">仅适用于隔离容器中的群非所有者请求。搜索由模型服务处理，搜索内容可能发送给该服务；不开放容器直接联网。</p>
+ <label class="toggle-row" for="groupWebSearch">允许此群成员使用公开网页搜索<input id="groupWebSearch" type="checkbox"></label><p class="hint">适用于此群的所有者及使用隔离容器的非所有者请求；摘要和定时任务不使用。搜索由模型服务处理，搜索内容可能发送给该服务；不开放容器直接联网。</p>
  <p>此群可使用的内置 skills</p><div id="groupSkills" class="switch-list"></div><p class="hint">群账本需要同时启用飞书文档 skill，并配置文档访问权限。</p>
  <label class="toggle-row" for="groupPolicyOverride">使用此群独立资源设置<input id="groupPolicyOverride" type="checkbox"></label>
  <div id="groupResourceFields" class="switch-list"></div>

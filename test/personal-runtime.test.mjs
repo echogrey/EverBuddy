@@ -88,3 +88,14 @@ test('selected personal context is confined to paired owner private calls and ch
 test('personal context configuration requires absolute paths and bounded lists',()=>{
  const c=settings();for(const value of [['relative'],['/tmp/a','/tmp/a'],Array(21).fill('/tmp/a'),[3]])assert.throws(()=>validate({...c,privateRuntime:{...c.privateRuntime,contextFiles:value}}),/私聊运行配置无效/);
 });
+
+test('group owner web search follows the group switch without granting host tools',async()=>{
+ const c=settings();c.groupAccess=[{app:'test',chat:'group',membersMode:'owner',admins:[],members:[],bots:[],webSearchEnabled:true}];
+ // Test app IDs need to be configured for full validation.
+ c.apps.push({...c.apps[0],id:'test'});validate(c);const observed=[];
+ const agent=createAgent('test','token',{loadSettings:()=>c,syncAuth:()=>{},makeCodex:sdk=>({startThread:opts=>{observed.push({sdk,opts});return {runStreamed:async()=>({events:(async function*(){yield {type:'item.completed',item:{type:'agent_message',text:'ok'}};yield {type:'turn.completed'}})()})}}})});
+ const group={chatType:'group',chatId:'group',sender:owner};await agent.run('search',group);
+ assert.equal(observed.at(-1).opts.webSearchMode,'live');assert.equal(observed.at(-1).sdk.config.features.shell_tool,false);assert.equal(observed.at(-1).sdk.config.features.code_mode,false);
+ for(const options of [{...group,summaryMode:true},{...group,scheduledTask:true},{...group,sender:{...owner,owner:false}},{...group,chatId:'other'},{...group,sender:{...owner,type:'bot'}}]){await agent.run('hello',options);assert.equal(observed.at(-1).opts.webSearchMode,'disabled')}
+ c.groupAccess[0].webSearchEnabled=false;await agent.run('search',group);assert.equal(observed.at(-1).opts.webSearchMode,'disabled');
+});
