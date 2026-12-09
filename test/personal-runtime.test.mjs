@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {useLocalPrivateRuntime,localPrivateThreadOptions,resolvePrivateCodexPath,backgroundServicePath} from '../src/personal-runtime.mjs';
+import {useLocalPrivateRuntime,localPrivateThreadOptions,resolvePrivateCodexPath,backgroundServicePath,readPrivateContext} from '../src/personal-runtime.mjs';
 import {createAgent} from '../src/agent.mjs';
 import {validate} from '../src/config.mjs';
 
 const owner={type:'user',owner:true,id:'owner'};
 const settings=()=>JSON.parse(fs.readFileSync(new URL('../config/buddy.example.json',import.meta.url),'utf8'));
+
+test('private dated context uses message time and configured timezone, skipping only missing dated files',t=>{const dir=fs.mkdtempSync(path.join(os.tmpdir(),'buddy-dated-context-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));fs.mkdirSync(path.join(dir,'2026-12'));fs.writeFileSync(path.join(dir,'2026-12','2026-12-01.md'),'today');fs.writeFileSync(path.join(dir,'fixed.md'),'fixed');const c=settings();c.privateRuntime.contextDateTimezone='Asia/Singapore';c.privateRuntime.contextFiles=[path.join(dir,'fixed.md'),path.join(dir,'{today_month}','{today}.md'),path.join(dir,'{yesterday_month}','{yesterday}.md')];validate(c);const out=readPrivateContext(c,{now:Date.parse('2026-11-30T16:05:00Z'),timeZone:'America/Los_Angeles'});assert.deepEqual(out.files.map(f=>f.content),['fixed','today']);fs.unlinkSync(path.join(dir,'fixed.md'));assert.throws(()=>readPrivateContext(c,{now:Date.parse('2026-11-30T16:05:00Z')}),/不可读/);c.privateRuntime.contextDateTimezone='invalid/timezone';assert.throws(()=>validate(c),/私聊运行配置无效/);});
 
 test('local runtime applies only to authenticated owner live private requests',()=>{
  const config=settings();
@@ -84,6 +86,7 @@ test('selected personal context is confined to paired owner private calls and ch
  await agent.run('hi',privateOptions);assert.equal(methods.at(-1),'resume');
  fs.writeFileSync(file,'private sentinel two');await agent.run('hi',privateOptions);assert.equal(methods.at(-1),'start');assert.match(prompts.at(-1),/private sentinel two/);
  for(const o of [{chatType:'group',chatId:'context-group',sender:owner},{chatType:'p2p',chatId:'context-summary',sender:owner,summaryMode:true},{chatType:'p2p',chatId:'context-scheduled',sender:owner,scheduledTask:true}]){await agent.run('hi',o);assert.doesNotMatch(prompts.at(-1),/private sentinel/)}
+ fs.writeFileSync(path.join(dir,'2026-12-01.md'),'dated sentinel');config.privateRuntime.contextFiles.push(path.join(dir,'{today}.md'));config.privateRuntime.contextDateTimezone='Asia/Singapore';await agent.run('hi',{...privateOptions,messageCreatedAt:Date.parse('2026-11-30T16:05:00Z')});assert.match(prompts.at(-1),/dated sentinel/);await agent.run('hi',{chatType:'group',chatId:'context-group',sender:owner});assert.doesNotMatch(prompts.at(-1),/dated sentinel/);
  fs.unlinkSync(file);await assert.rejects(agent.run('hi',privateOptions),/上下文文件不可读/);
 });
 test('personal context configuration requires absolute paths and bounded lists',()=>{

@@ -2,6 +2,7 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import {localDate} from './private-day-history.mjs';
 
 // The caller supplies sender.owner from the verified Feishu pairing, never message text.
 // Legacy installations without an explicit mode retain their previous restricted behavior.
@@ -15,10 +16,13 @@ export function localPrivateThreadOptions(config) {
 }
 
 // Explicitly selected local files are read for the paired owner's live private requests only.
-export function readPrivateContext(config) {
+export function readPrivateContext(config,{now=Date.now(),timeZone='Asia/Singapore'}={}) {
   const result=[];let size=0;
-  for(const file of config.privateRuntime?.contextFiles||[]) {
-    let bytes;try {const stat=fs.statSync(file);if(!stat.isFile()||stat.size>262144)throw Error();bytes=fs.readFileSync(file);} catch {throw Error('本人私聊上下文文件不可读或过大，请检查配置');}
+  const today=localDate(Number(now),config.privateRuntime?.contextDateTimezone||timeZone),yesterday=new Date(Date.parse(today+'T00:00:00Z')-86400000).toISOString().slice(0,10);
+  const parts={today,yesterday,today_month:today.slice(0,7),yesterday_month:yesterday.slice(0,7)};
+  for(const template of config.privateRuntime?.contextFiles||[]) {
+    const dated=/\{(?:today|yesterday|today_month|yesterday_month)\}/.test(template),file=template.replace(/\{(today|yesterday|today_month|yesterday_month)\}/g,(_,key)=>parts[key]);
+    let bytes;try {const stat=fs.statSync(file);if(!stat.isFile()||stat.size>262144)throw Error();bytes=fs.readFileSync(file);} catch(error) {if(dated&&error.code==='ENOENT')continue;throw Error('本人私聊上下文文件不可读或过大，请检查配置');}
     size+=bytes.length;if(size>1048576)throw Error('本人私聊上下文文件总量过大');
     result.push({file,content:bytes.toString('utf8')});
   }

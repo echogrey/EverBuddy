@@ -44,7 +44,7 @@ export function createAgent(appId='main',brokerToken='',dependencies={}) {
   const ownerGroupSearch=chatType==='group'&&sender?.type==='user'&&sender?.owner===true&&!summaryMode&&!scheduledTask&&groupContext(settings,appId,chatId).webSearchEnabled;
   const options=ownerRuntime?{workingDirectory:ownerRuntime,skipGitRepoCheck:true,sandboxMode:'danger-full-access',approvalPolicy:'never',model:settings.model,modelReasoningEffort:settings.reasoningEffort,webSearchMode:ownerGroupSearch?'live':'disabled'}:localPrivate?localPrivateThreadOptions(settings):{workingDirectory:working,skipGitRepoCheck:true,approvalPolicy:'never',model:settings.model,modelReasoningEffort:settings.reasoningEffort,webSearchMode:ownerGroupSearch?'live':'disabled'};
   const {knowledge,version:knowledgeVersion}=contextKnowledge(loadMemory(),chatType);
-  const privateContext=localPrivate?readPrivateContext(settings):null;
+  const privateContext=localPrivate?readPrivateContext(settings,{now:Number(messageCreatedAt)||Date.now(),timeZone:resolveTimeZone(settings,{app:appId,chat:chatId,chatType,override:timezone})}):null;
   const initialGroupLocalSkillVersion=localSkillVersion(settings,appId,chatId);
   const groupContextNow=new Date(Math.min(Number(messageCreatedAt)||Date.now(),Date.now()));const perGroup=chatType==='group'?groupContext(settings,appId,chatId):null;const groupFiles=chatType==='group'&&!summaryMode&&!scheduledTask?readGroupContextFiles(settings,appId,chatId,{now:groupContextNow}):null;
   const groupExecutionScope=chatType==='group'?{skills:allowedGroupSkills(settings,appId,chatId)??null,role:sender.groupRole||'legacy'}:null;

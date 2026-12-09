@@ -156,6 +156,7 @@
     "workingDirectory": "",
     "codexPath": "",
     "contextFiles": [],
+    "contextDateTimezone": "",
     "restoreDailyHistory": false,
     "directArchiveDirectory": ""
   },
