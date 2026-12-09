@@ -1,5 +1,6 @@
 import {asQuotaError} from './quota-errors.mjs';
 import {ensureColima} from './group-colima-runtime.mjs';
+import {localProxyPort,openColimaTunnel} from './group-colima-tunnel.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -19,15 +20,16 @@ export function docker(args,{input,signal,timeout=30000,host=''}={}){
  });
 }
 function readAuth(){try{return fs.readFileSync(path.join(process.env.CODEX_HOME||path.join(os.homedir(),'.codex'),'auth.json'))}catch{throw Error('本机 Codex 登录信息不可用，无法启动群成员隔离环境')}}
-export function createGroupContainer({runDocker=docker,readCodexAuth=readAuth,image='everbuddy-member:dev',host='',colimaProfile='',ensureRuntime=ensureColima}={}){
+export function createGroupContainer({runDocker=docker,readCodexAuth=readAuth,image='everbuddy-member:dev',host='',colimaProfile='',proxyBridge=false,ensureRuntime=ensureColima,openTunnel=openColimaTunnel,getProxyPort=localProxyPort}={}){
  return {async run({prompt,model,images=[],signal,webSearchEnabled=false,allowFormatRetry=true}){
-  const token=crypto.randomBytes(8).toString('hex'),name='everbuddy-member-'+token,proxy=name+'-proxy',volume=name+'-socket';let created=false,proxied=false,volumed=false;
+  const token=crypto.randomBytes(8).toString('hex'),name='everbuddy-member-'+token,proxy=name+'-proxy',volume=name+'-socket';let created=false,proxied=false,volumed=false,tunnel;
   const run=(args,options={})=>runDocker(args,{...options,host});
   try{
    signal?.throwIfAborted();await ensureRuntime(colimaProfile);signal?.throwIfAborted();
+   if(proxyBridge){if(!colimaProfile)throw Error('代理通道需要 Colima 配置名称');tunnel=await openTunnel({profile:colimaProfile,port:getProxyPort(),signal});}
    await run(['image','inspect',image],{signal});
    await run(['volume','create',volume],{signal});volumed=true;
-   await run(['run','-d','--rm','--name',proxy,'--network','bridge','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','64','--memory','128m','--mount','type=volume,src='+volume+',dst=/run/buddy-proxy',image,'python3','/opt/buddy-proxy/proxy.py'],{signal});proxied=true;
+   await run(['run','-d','--rm','--name',proxy,'--network',tunnel?'host':'bridge',...(tunnel?['-e','BUDDY_UPSTREAM_PROXY_PORT='+tunnel.port]:[]),'--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','64','--memory','128m','--mount','type=volume,src='+volume+',dst=/run/buddy-proxy',image,'python3','/opt/buddy-proxy/proxy.py'],{signal});proxied=true;
    await run(['create','--rm','--name',name,'--network','none','--mount','type=volume,src='+volume+',dst=/run/buddy-proxy','--read-only','--tmpfs','/run/codex:rw,size=16m,mode=0700,uid=501,gid=1000','--tmpfs','/tmp:rw,size=64m,uid=501,gid=1000','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','128','--memory','768m',image,'sleep','600'],{signal});created=true;
    await run(['start',name],{signal});let ready=false;
    for(let i=0;i<40;i++){try{await run(['exec','--user','501:1000',name,'test','-S','/run/buddy-proxy/provider.sock'],{signal,timeout:3000});ready=true;break}catch(e){if(signal?.aborted)throw signal.reason;await new Promise(resolve=>setTimeout(resolve,100))}}
@@ -54,6 +56,7 @@ export function createGroupContainer({runDocker=docker,readCodexAuth=readAuth,im
    if(created)await run(['rm','-f',name],{timeout:15000}).catch(()=>{});
    if(proxied)await run(['rm','-f',proxy],{timeout:15000}).catch(()=>{});
    if(volumed)await run(['volume','rm',volume],{timeout:15000}).catch(()=>{});
+   tunnel?.close();
   }
  }};
 }

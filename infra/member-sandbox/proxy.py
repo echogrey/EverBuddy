@@ -3,6 +3,8 @@
 import os, select, socket, threading
 SOCKET='/run/buddy-proxy/provider.sock'
 ALLOWED={'chatgpt.com','chat.openai.com','api.openai.com','auth.openai.com'}
+UPSTREAM=os.environ.get('BUDDY_UPSTREAM_PROXY_PORT','')
+if UPSTREAM and (not UPSTREAM.isdigit() or not 1<=int(UPSTREAM)<=65535):raise ValueError('invalid proxy port')
 def relay(a,b):
     while True:
         ready,_,_=select.select([a,b],[],[],120)
@@ -23,7 +25,17 @@ def handle(client):
         if len(first)!=3 or first[0]!='CONNECT':client.sendall(b'HTTP/1.1 403 Forbidden\r\n\r\n');return
         host,sep,port=first[1].rpartition(':')
         if sep!=':' or port!='443' or host.lower() not in ALLOWED:client.sendall(b'HTTP/1.1 403 Forbidden\r\n\r\n');return
-        upstream=socket.create_connection((host,443),timeout=15);client.sendall(b'HTTP/1.1 200 Connection Established\r\n\r\n');relay(client,upstream)
+        if UPSTREAM:
+            upstream=socket.create_connection(('127.0.0.1',int(UPSTREAM)),timeout=15)
+            upstream.sendall(('CONNECT '+host+':443 HTTP/1.1\r\nHost: '+host+':443\r\n\r\n').encode('ascii'))
+            response=b''
+            while b'\r\n\r\n' not in response and len(response)<8192:
+                part=upstream.recv(1)
+                if not part:return
+                response+=part
+            if not response.split(b'\r\n',1)[0].startswith(b'HTTP/1.1 200 ') and not response.split(b'\r\n',1)[0].startswith(b'HTTP/1.0 200 '):return
+        else:upstream=socket.create_connection((host,443),timeout=15)
+        client.sendall(b'HTTP/1.1 200 Connection Established\r\n\r\n');relay(client,upstream)
     except (OSError,ValueError,UnicodeError):pass
     finally:
         client.close()

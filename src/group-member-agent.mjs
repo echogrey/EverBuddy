@@ -35,7 +35,7 @@ export function createGroupMemberAgent({appId='main',brokerToken='',getSettings=
   const settings=getSettings(),context={appId,chatId,chatType,senderId:sender.id,senderType:sender.type,owner:false,scheduled:false};
   if(!groupRole(settings,context))throw Error('当前群成员未获授权');
   const sandbox=settings.groupSandbox||{};
-  const container=makeContainer?makeContainer(sandbox):createGroupContainer({image:sandbox.image||'everbuddy-member:dev',host:sandbox.dockerHost||'',colimaProfile:sandbox.colimaProfile||''});
+  const container=makeContainer?makeContainer(sandbox):createGroupContainer({image:sandbox.image||'everbuddy-member:dev',host:sandbox.dockerHost||'',colimaProfile:sandbox.colimaProfile||'',proxyBridge:sandbox.proxyBridge===true});
   const broker=makeBroker?makeBroker({appId,brokerToken,options,settings}):createBroker({appId,brokerToken,options,settings});
   const images=imageBytes(appRoot,appId,chatId,options.images);
   try{
