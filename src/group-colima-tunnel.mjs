@@ -13,7 +13,7 @@ export function openColimaTunnel({profile,port,spawnChild=spawn,signal}={}){
  return new Promise((resolve,reject)=>{
   let settled=false,buffer='',timer;const child=spawnChild('/usr/bin/ssh',['-F',sshConfig,'-o','ControlMaster=no','-o','ControlPath=none','-o','ExitOnForwardFailure=yes','-T','-v','-R',`127.0.0.1:0:127.0.0.1:${port}`,'lima-'+instance,'cat'],{stdio:['pipe','ignore','pipe']});
   child.stdin.on('error',()=>{});const close=()=>{process.removeListener('exit',onExit);child.stdin.end()};const onExit=()=>child.kill('SIGTERM');
-  const fail=()=>{if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',fail);close();reject(Error('群隔离网络通道建立失败'))};
+  const fail=()=>{if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',fail);close();child.kill('SIGTERM');reject(Error('群隔离网络通道建立失败'))};
   timer=setTimeout(fail,10000);signal?.addEventListener('abort',fail,{once:true});if(signal?.aborted)return fail();child.once('error',fail);child.once('exit',()=>{if(!settled)fail()});child.stderr.on('data',data=>{if(settled)return;buffer+=data.toString();if(buffer.length>16000)return fail();const m=buffer.match(/Allocated port (\d+) for remote forward/);if(!m)return;const remote=Number(m[1]);if(remote<1||remote>65535)return fail();settled=true;clearTimeout(timer);signal?.removeEventListener('abort',fail);process.once('exit',onExit);resolve({port:remote,close});});
  });
 }
