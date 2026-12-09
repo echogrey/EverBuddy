@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createGroupContainer} from '../src/group-container.mjs';
 
 const finished=JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify({answer:'hello',tool:'',arguments_json:'{}'})}})+'\n'+JSON.stringify({type:'turn.completed'});
+test('member reconnect notice is tolerated only when the turn later completes',async()=>{const reconnect=JSON.stringify({type:'error',message:'Reconnecting... 2/5 (request timed out)'});for(const [output,success] of [[reconnect+'\n'+finished,true],[reconnect+'\n'+finished.split('\n')[0],false],[JSON.stringify({type:'error',message:'Reconnecting... fatal error'})+'\n'+finished,false]]){const runDocker=async args=>args.includes('codex')?output:'';const run=()=>createGroupContainer({runDocker,readCodexAuth:()=>Buffer.from('{}')}).run({prompt:'hi'});if(success)assert.equal((await run()).answer,'hello');else await assert.rejects(run);}});
 test('member container uses an unnetworked, read-only container with ephemeral authentication and cleans up',async()=>{
  const calls=[];const secret=Buffer.from('synthetic-auth');
  const runDocker=async(args,options)=>{calls.push({args,options});return args.includes('codex')?finished:''};

@@ -43,7 +43,7 @@ export function createGroupContainer({runDocker=docker,readCodexAuth=readAuth,im
    for(let attempt=0;attempt<(allowFormatRetry?2:1);attempt++){
     const input=attempt?prompt+'\n上一次回复为空或格式无效。请严格按输出 schema 返回非空的回答或有效工具调用，不执行额外操作。':prompt;
     const output=await run(args,{input,signal,timeout:540000});let answer='',complete=false;
-    for(const line of output.split('\n').filter(Boolean)){let event;try{event=JSON.parse(line)}catch{throw Error('群成员隔离模型输出格式无效')}if(event.type==='turn.failed'||event.type==='error')throw asQuotaError(event.error||event)||Error('群成员隔离模型执行失败');if(event.type==='item.completed'&&event.item?.type==='agent_message')answer=event.item.text;if(event.type==='turn.completed')complete=true;}
+    for(const line of output.split('\n').filter(Boolean)){let event;try{event=JSON.parse(line)}catch{throw Error('群成员隔离模型输出格式无效')}const reconnect=event.type==='error'&&/^Reconnecting\.\.\.\s+\d+\/\d+\s+\(request timed out\)$/i.test(event.message||'');if(event.type==='turn.failed'||(event.type==='error'&&!reconnect))throw asQuotaError(event.error||event)||Error('群成员隔离模型执行失败');if(event.type==='item.completed'&&event.item?.type==='agent_message')answer=event.item.text;if(event.type==='turn.completed')complete=true;}
     if(!complete)throw Error('群成员隔离模型未完成');let result;try{result=JSON.parse(answer)}catch{}const valid=result&&typeof result.answer==='string'&&typeof result.tool==='string'&&typeof result.arguments_json==='string'&&(result.tool||result.answer.trim()||!allowFormatRetry);if(valid)return result;
     if(attempt+1===(allowFormatRetry?2:1))throw Error('群成员隔离模型没有返回有效回复');
    }
