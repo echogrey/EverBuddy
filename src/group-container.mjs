@@ -1,4 +1,5 @@
 import {asQuotaError} from './quota-errors.mjs';
+import {ensureColima} from './group-colima-runtime.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,11 +19,12 @@ export function docker(args,{input,signal,timeout=30000,host=''}={}){
  });
 }
 function readAuth(){try{return fs.readFileSync(path.join(process.env.CODEX_HOME||path.join(os.homedir(),'.codex'),'auth.json'))}catch{throw Error('本机 Codex 登录信息不可用，无法启动群成员隔离环境')}}
-export function createGroupContainer({runDocker=docker,readCodexAuth=readAuth,image='everbuddy-member:dev',host=''}={}){
+export function createGroupContainer({runDocker=docker,readCodexAuth=readAuth,image='everbuddy-member:dev',host='',colimaProfile='',ensureRuntime=ensureColima}={}){
  return {async run({prompt,model,images=[],signal,webSearchEnabled=false,allowFormatRetry=true}){
   const token=crypto.randomBytes(8).toString('hex'),name='everbuddy-member-'+token,proxy=name+'-proxy',volume=name+'-socket';let created=false,proxied=false,volumed=false;
   const run=(args,options={})=>runDocker(args,{...options,host});
   try{
+   signal?.throwIfAborted();await ensureRuntime(colimaProfile);signal?.throwIfAborted();
    await run(['image','inspect',image],{signal});
    await run(['volume','create',volume],{signal});volumed=true;
    await run(['run','-d','--rm','--name',proxy,'--network','bridge','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','64','--memory','128m','--mount','type=volume,src='+volume+',dst=/run/buddy-proxy',image,'python3','/opt/buddy-proxy/proxy.py'],{signal});proxied=true;

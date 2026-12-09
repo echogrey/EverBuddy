@@ -164,6 +164,7 @@
   "groupSandbox": {
     "mode": "container",
     "image": "everbuddy-member:dev",
-    "dockerHost": ""
+    "dockerHost": "",
+    "colimaProfile": ""
   }
 }

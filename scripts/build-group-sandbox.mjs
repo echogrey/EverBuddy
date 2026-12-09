@@ -1,8 +1,10 @@
 import fs from 'node:fs';import path from 'node:path';import crypto from 'node:crypto';import {spawnSync} from 'node:child_process';
 import {root,loadConfig} from '../src/config.mjs';
+import {ensureColima} from '../src/group-colima-runtime.mjs';
 
 const args=process.argv.slice(2);if(args.length&&!(args.length===2&&args[0]==='--codex-binary'&&path.isAbsolute(args[1])))throw Error('用法：node scripts/build-group-sandbox.mjs [--codex-binary 绝对路径]');
 const settings=loadConfig(),sandbox=settings.groupSandbox||{},env={...process.env,...(sandbox.dockerHost?{DOCKER_HOST:sandbox.dockerHost}:{})};
+await ensureColima(sandbox.colimaProfile||'');
 const run=(cmd,argv,options={})=>{const r=spawnSync(cmd,argv,{env,encoding:'utf8',...options});if(r.status!==0)throw Error(cmd+' 执行失败，请检查容器环境及依赖');return r.stdout?.trim()||''};
 const arch=run('docker',['info','--format','{{.Architecture}}']);const platform=({aarch64:'arm64',arm64:'arm64',x86_64:'x64',amd64:'x64'})[arch];if(!platform)throw Error('尚不支持此容器架构：'+arch);
 const stage=path.join(root,'artifacts','build','member-sandbox-'+crypto.randomUUID());fs.mkdirSync(stage,{recursive:true,mode:0o700});
