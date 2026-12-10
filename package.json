@@ -18,8 +18,8 @@
   "dependencies": {
     "@larksuiteoapi/node-sdk": "^1.74.0",
     "@modelcontextprotocol/sdk": "^1.30.0",
-    "@openai/codex": "^0.155.1",
-    "@openai/codex-sdk": "^0.155.1",
+    "@openai/codex": "^0.176.0",
+    "@openai/codex-sdk": "^0.176.0",
     "chinese-days": "^1.5.9",
     "cron-parser": "^5.10.2",
     "playwright": "^1.64.1",
