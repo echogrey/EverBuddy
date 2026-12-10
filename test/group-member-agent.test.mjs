@@ -9,7 +9,7 @@ test('member agent brokers only authorized tools and group context',async()=>{
  const container={run:async({prompt,allowFormatRetry})=>{retryFlags.push(allowFormatRetry);requests.push(JSON.parse(prompt));return requests.length===1?{answer:'',tool:'get_weather',arguments_json:'{"city":"Shanghai"}'}:{answer:'sunny',tool:'',arguments_json:'{}'}}};
  const agent=createGroupMemberAgent({getSettings:()=>c,makeBroker:()=>broker,makeContainer:()=>container});
  assert.equal(await agent.run('weather?',options()),'sunny');assert.deepEqual(calls,[{name:'get_weather',args:{city:'Shanghai'}}]);
- assert.deepEqual(requests[0].tools.map(t=>t.name),['get_weather']);assert.equal(requests[0].groupBackground,'group background');assert.equal(requests[0].timezone,'Europe/London');assert.equal(requests[0].longTermMemory,'group memory');assert.equal(requests[1].steps.length,1);assert.deepEqual(retryFlags,[true,false]);assert.ok(closed);
+ assert.deepEqual(requests[0].tools.map(t=>t.name),['get_weather']);assert.match(requests[0].toolProtocol,/arguments_json/);assert.match(requests[0].toolProtocol,/下一轮 steps/);assert.equal(requests[0].groupBackground,'group background');assert.equal(requests[0].timezone,'Europe/London');assert.equal(requests[0].longTermMemory,'group memory');assert.equal(requests[1].steps.length,1);assert.deepEqual(retryFlags,[true,false]);assert.ok(closed);
 });
 test('member revocation prevents a proposed tool and closes broker',async()=>{
  const c=config();let called=false,closed=false;
