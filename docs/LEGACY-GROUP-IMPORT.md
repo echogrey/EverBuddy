@@ -30,7 +30,7 @@ node scripts/legacy-group-import.mjs preview /absolute/path/to/import-config.jso
 
 群提醒列表默认仅显示本人创建的提醒。旧版若允许成员查询整个群的提醒，可显式传入 `reminderVisibility: {"example-group":"group"}`；也可选择 `topic` 仅限当前话题或 `own` 仅本人。可见不代表可取消：成员仍只能取消本人在当前会话和话题创建的提醒。导入草案包含旧提醒时，仍需核对其来源、投递状态和群归属。
 
-如管理员已经核对某群的真实飞书权限，可在 `resourceMappings` 中单独指定该群的 `defaultFolder`（启用文件夹内文档读写时必填）和明确需要的 `documentRead`、`folderDocumentRead`、`documentWrite`、`folderDocumentWrite`、`allowCreateDocuments`、`imageGeneration` 布尔值；默认均关闭。图片生成可单独开启，无需填写文档文件夹。填写的目录只加入该群自己的文件夹白名单，不启用所有文档访问；读写子文档分别要求对应的文档与文件夹开关。此输入仅生成离线草案，不检查飞书上的实际访问权或链接分享状态；需要另行使用正确 bot 身份实时核验，且不会给其他群授权。
+如管理员已经核对某群的真实飞书权限，可在 `resourceMappings` 中单独指定该群的 `defaultFolder`（启用文件夹内文档读写时必填）和明确需要的 `documentRead`、`folderDocumentRead`、`documentWrite`、`folderDocumentWrite`、`allowCreateDocuments`、`imageGeneration` 布尔值；默认均关闭。可另设 `documentWriteAccess` 为 `owner`（仅本人）、`admin`（本人及管理员）或 `all`（所有获授权成员）；省略时沿用既有行为。该选项仅约束桥接文档写操作，宿主命令不能由事后审核拦截。图片生成可单独开启，无需填写文档文件夹。填写的目录只加入该群自己的文件夹白名单，不启用所有文档访问；读写子文档分别要求对应的文档与文件夹开关。此输入仅生成离线草案，不检查飞书上的实际访问权或链接分享状态；需要另行使用正确 bot 身份实时核验，且不会给其他群授权。
 
 群记忆选项为指定群配置原工作区的 `USER.md` 和 `MEMORY.md` 路径。显式设置 `bindWorkspace: true` 可让本群文件工具和日报继续使用该原工作目录；目录须存在、不能通过软链接引用，且不能与其他群工作目录重叠。同时启用群近期日报上下文读取，延续旧版群记忆行为。此设置不复制目录，也不是独立备份；切换前仍须核对群身份、原数据格式及真实读写权限。若希望迁移到全新安装目录，不要启用绑定，并按后面的复制流程操作。资源权限初始明确关闭（本地文件、文档、文件夹及图片生成），需要依据每群现有授权单独设置。允许的机器人仍需符合全局白名单。公开搜索需逐群设置。历史、提醒、周期任务、其他群文件和完整所有者审核流程不由本工具迁移；如需保留原功能，完成这些部分后再切换。
 

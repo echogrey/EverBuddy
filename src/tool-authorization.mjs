@@ -9,6 +9,8 @@ export function authorizeTool(config,context,name,args={}){
  const {appId,chatId,chatType,senderId,senderType,owner,scheduled}=context;
  const role=chatType==='group'&&!scheduled?groupRole(config,{appId,chatId,senderId,senderType,owner}):null;
  if(chatType==='group'&&!scheduled&&!role)throw Error('当前群成员授权已撤销');
+ const writeAccess=config.groupAccess?.find(g=>g.app===appId&&g.chat===chatId)?.documentWriteAccess||'all';
+ if(chatType==='group'&&['append_document','append_folder_document','create_document','insert_document_image','verify_created_document_privacy'].includes(name)&&((writeAccess==='owner'&&role!=='owner')||(writeAccess==='admin'&&!['owner','admin'].includes(role))))throw Error('当前群角色无文档写入权限');
  if(['list_group_local_skills','read_group_local_skill','list_group_skill_scripts','run_group_skill_script'].includes(name)&&(chatType!=='group'||scheduled))throw Error('仅当前群可读取已授权 Skill');
  if(name==='workspace_action'&&!ownerWorkspaceEnabled(config,context))throw Error('仅本人可操作本群工作区');
  if(name==='read_conversation_image'&&(chatType!=='group'||scheduled||senderType!=='user'||!owner||role!=='owner'))throw Error('仅本群本人可以读取历史图片');

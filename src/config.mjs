@@ -44,6 +44,7 @@ export function validate(c){
   if(g.botReplyEnabled!==undefined&&typeof g.botReplyEnabled!=='boolean')throw Error('群机器人互聊开关无效');
   if(g.webSearchEnabled!==undefined&&typeof g.webSearchEnabled!=='boolean')throw Error('群网页搜索开关无效');
   if(g.memberRecurringReminders!==undefined&&typeof g.memberRecurringReminders!=='boolean')throw Error('群成员周期提醒开关无效');
+  if(g.documentWriteAccess!==undefined&&!['all','admin','owner'].includes(g.documentWriteAccess))throw Error('群文档写入角色无效');
   if(g.reminderVisibility!==undefined&&!['own','topic','group'].includes(g.reminderVisibility))throw Error('群提醒可见范围无效');
   if(g.oneTimeReminderMentionPolicy!==undefined&&!['requester','explicit'].includes(g.oneTimeReminderMentionPolicy))throw Error('单次提醒提及策略无效');
   if(g.memberRecurringReminders===true&&Array.isArray(g.skills)&&!g.skills.includes('reminders'))throw Error('开启群成员周期提醒须同时授权 reminders 技能');

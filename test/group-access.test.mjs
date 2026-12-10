@@ -3,6 +3,11 @@ import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
 import {groupRole} from '../src/group-access.mjs';import {validate} from '../src/config.mjs';import {Store,Bot} from '../src/core.mjs';
 const config=()=>JSON.parse(fs.readFileSync(new URL('../config/buddy.example.json',import.meta.url),'utf8'));
 const request=(who,extra={})=>({appId:'main',chatId:'group',senderId:who,senderType:'user',...extra});
+test('group document writes obey the configured role and live revocation',async()=>{
+ const {authorizeTool}=await import('../src/tool-authorization.mjs');const c=config(),policy={...c.policies.group,documentRead:true,documentWrite:true,folderDocumentRead:true,folderDocumentWrite:true,allowedFolders:['folder']};c.groupAccess=[{app:'main',chat:'group',membersMode:'allowlist',admins:['admin'],members:['member'],bots:['bot'],skills:['feishu-documents'],policy,documentWriteAccess:'admin'}];validate(c);
+ const ctx={appId:'main',chatId:'group',chatType:'group',senderType:'user',scheduled:false};for(const [id,owner] of [['owner',true],['admin',false]])assert.doesNotThrow(()=>authorizeTool(c,{...ctx,senderId:id,owner},'append_folder_document'));assert.doesNotThrow(()=>authorizeTool(c,{...ctx,senderId:'member'},'read_folder_document'));for(const name of ['append_document','append_folder_document','create_document','insert_document_image'])assert.throws(()=>authorizeTool(c,{...ctx,senderId:'member'},name),/文档写入/);assert.throws(()=>authorizeTool(c,{...ctx,senderType:'bot',senderId:'bot'},'create_document'),/文档写入/);
+ c.groupAccess[0].documentWriteAccess='owner';assert.throws(()=>authorizeTool(c,{...ctx,senderId:'admin'},'append_document'),/文档写入/);delete c.groupAccess[0].documentWriteAccess;assert.doesNotThrow(()=>authorizeTool(c,{...ctx,senderId:'member'},'append_document'));c.groupAccess[0].documentWriteAccess='invalid';assert.throws(()=>validate(c),/文档写入/);
+});
 test('per-group role policy isolates users and preserves old installation defaults',()=>{
  const c=config();assert.equal(groupRole(c,request('other')),null);assert.equal(groupRole(c,request('owner',{owner:true})),'owner');
  assert.equal(groupRole(c,request('bot',{senderType:'bot',owner:true})),null);
