@@ -1,8 +1,27 @@
 import {authorizeTool} from './tool-authorization.mjs';
-import {policyFor,checkDocument} from './policy.mjs';
+import {policyFor,checkDocument,checkFolder} from './policy.mjs';
 import {documentId} from './feishu.mjs';
 import {resolveGroupFolder,verifyFolderDocument} from './folder-documents.mjs';
-import {requireDocumentPrivate} from './document-privacy.mjs';
+import {requireDocumentPrivate,ensureDocumentPrivacy} from './document-privacy.mjs';
+
+// The caller persists its review state before invoking this operation. A
+// returned ID is recorded immediately, even when privacy verification fails.
+export function previewReviewedDocumentCreation(loadConfig,ctx,{title,folder=''}={}){
+ const config=loadConfig(),{app,chat}=ctx.scope,policy=policyFor(config,'group',{appId:app,chatId:chat});
+ authorizeTool(config,{appId:app,chatId:chat,chatType:'group',senderId:ctx.senderId,senderType:'user',owner:true,scheduled:false},'create_document');
+ if(typeof title!=='string'||!title.trim()||title.length>200||/[\r\n\0]/.test(title))throw Error('文档标题无效');
+ const target=resolveGroupFolder(config,app,chat);if(folder&&folder!==target)throw Error('只能在本群当前默认文件夹创建');checkFolder(policy,target);if(!policy.allowCreateDocuments||!policy.folderDocumentWrite)throw Error('当前群未开启文件夹文档创建');
+ return {title:title.trim(),folder:target};
+}
+export async function createReviewedDocument({api,loadConfig,ctx,spec,stillAuthorized=()=>true,onReceipt}){
+ if(typeof onReceipt!=='function')throw Error('创建回执记录不可用');
+ const check=()=>{if(!stillAuthorized()||JSON.stringify(previewReviewedDocumentCreation(loadConfig,ctx,spec))!==JSON.stringify(spec))throw Error('群授权或文件夹已变化')};
+ check();const result=await api.createDocument(spec.title,spec.folder);if(!result?.document_id)throw Error('文档创建回执不完整');
+ await onReceipt(result);await ensureDocumentPrivacy(api,result.document_id);check();
+ const policy=policyFor(loadConfig(),'group',{appId:ctx.scope.app,chatId:ctx.scope.chat});await verifyFolderDocument({api,policy,folder:spec.folder,document:result.document_id,write:true});check();
+ const current=await api.readDocument(result.document_id);if(current?.document_id!==result.document_id)throw Error('创建文档回读未确认');
+ return {verified:true,document_id:result.document_id,url:result.url||''};
+}
 
 // Resolve a direct document grant or a live direct child of the group's default folder.
 export async function reviewDocumentTarget(loadConfig,ctx,document,api){

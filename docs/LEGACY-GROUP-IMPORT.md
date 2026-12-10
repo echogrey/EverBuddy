@@ -68,3 +68,5 @@ node scripts/prepare-bound-group.mjs apply /absolute/private/new-plan.json /abso
 复核后可在输入描述中增加 `stagePath`、`targetSchedulerPath` 和 `targetProactivePath`，执行 `node scripts/prepare-legacy-proactive.mjs bundle <输入描述 JSON> <新目录>` 生成禁用状态的合并包，再用 `node scripts/prepare-legacy-proactive.mjs verify <目录>` 检查内容。来源、草案或目标状态变化时重新预览；这仍不替代生产停写、真实授权核验或切换。
 
 包内 `config.json` 是候选配置，`scheduler.json` 是候选调度状态，`proactive.json` 对应目标实例的 `.private/proactive-chat.json`，`items.json` 与 `manifest.json` 供复核。三者须作为同一停写窗口中的一致性整体检查；不要直接覆盖正在运行实例的文件。检查完成后再按原任务状态逐项启用，旧版停用的任务继续停用。
+
+本人在群内明确要求新建文档时，可先生成私聊审核；确认后仅在本群当前默认文件夹创建空文档，先记录返回的文档 ID，再核验链接分享关闭及所属文件夹。状态未知时保留记录，不自动重建；正文需另行审核追加。此能力需本人本机模式及 `documentWrite`、`folderDocumentWrite`、`allowCreateDocuments` 授权，仍须按实际飞书权限验收。
