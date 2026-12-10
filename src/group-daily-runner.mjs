@@ -6,6 +6,19 @@ import {summarizeGroupDaily,groupDailySchema} from './group-daily-summary.mjs';
 import {appendRecord,readRecords,resolveWorkspacePath} from './group-transcript-collector.mjs';
 import {curate,digestRecords} from '../scripts/group-daily-curator.mjs';
 
+// A configured directory belongs to this group only. Unknown bot applications are
+// skipped, as in the legacy collector; unknown human names stay anonymous.
+export function resolveDailySender(sender,{policy,selfAppId='',selfName='机器人',known=[]}={}) {
+ if(!sender?.id)return null;
+ if(policy&&sender.sender_type!=='app'&&sender.sender_type!=='user')return {skip:true};
+ if(policy&&sender.sender_type==='app'){
+  if(sender.id===selfAppId)return {id:sender.id,name:selfName};
+  return Object.hasOwn(policy.bots||{},sender.id)?policy.bots[sender.id]:{skip:true};
+ }
+ const entry=known.find(x=>x.id===sender.id);
+ return {id:sender.id,name:(policy?.users&&Object.hasOwn(policy.users,sender.id)?policy.users[sender.id]:null)||entry?.name||(sender.sender_type==='app'?'机器人':'群成员')};
+}
+
 // History pages are read-only. Retry transient DNS/network or service errors;
 // never retry arbitrary writes or continue after group authorization changes.
 export async function readGroupHistoryWithRetry(read,{authorize=()=>{},wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}){

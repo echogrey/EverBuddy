@@ -40,6 +40,8 @@ export function validate(c){
   if(g.ownerRuntimeEnabled===true&&!g.ownerRuntimeDirectory)throw Error('开启本人本机运行须指定工作目录');
   if(g.ownerWorkspaceAccess!==undefined&&typeof g.ownerWorkspaceAccess!=='boolean')throw Error('本人群工作区开关无效');
   if(g.dailyContextEnabled!==undefined&&typeof g.dailyContextEnabled!=='boolean')throw Error('群日报上下文开关无效');
+  if(g.dailySenderPolicy!==undefined){const d=g.dailySenderPolicy,validId=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,200}$/.test(x),validName=x=>typeof x==='string'&&x.trim().length>0&&x.length<=100&&!/[\r\n\0]/.test(x);if(!d||typeof d!=='object'||Array.isArray(d)||Object.keys(d).some(x=>!['users','bots'].includes(x))||!d.users||typeof d.users!=='object'||Array.isArray(d.users)||!d.bots||typeof d.bots!=='object'||Array.isArray(d.bots)||Object.keys(d.users).length>200||Object.keys(d.bots).length>200||Object.entries(d.users).some(([id,name])=>!validId(id)||!validName(name))||Object.entries(d.bots).some(([id,v])=>!validId(id)||!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!['id','name'].includes(k))||!validId(v.id)||!validName(v.name)))throw Error('群日报发送者映射无效');}
+
   if(g.timezone!==undefined&&g.timezone!==''&&!validTimeZone(g.timezone))throw Error('群时区无效');
   if(g.botReplyEnabled!==undefined&&typeof g.botReplyEnabled!=='boolean')throw Error('群机器人互聊开关无效');
   if(g.webSearchEnabled!==undefined&&typeof g.webSearchEnabled!=='boolean')throw Error('群网页搜索开关无效');
