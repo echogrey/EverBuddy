@@ -1,4 +1,5 @@
 import {groupOwnerDirectory} from './group-owner-runtime.mjs';
+import {groupAdminRuntime} from './group-admin-runtime.mjs';
 import {groupWorkspaceAction} from './group-workspace-ops.mjs';
 import {localSkillCatalog,readGroupLocalSkill,localSkillVersion,allowedGroupLocalScripts,readGroupLocalScript} from './group-local-skills.mjs';
 import {runGroupSkillScript} from './group-skill-sandbox.mjs';
@@ -29,8 +30,12 @@ const ownerGroupContext={appId:app.id,chatId:process.env.BUDDY_CHAT_ID,chatType:
 const workspace=policy.localFiles?workspaceForContext(root,{appId:app.id,chatId:process.env.BUDDY_CHAT_ID,chatType:process.env.BUDDY_CHAT_TYPE,config}):null;
 const server=new McpServer({name:'everbuddy-tools',version:'1.0.0'});
 const initialLocalSkillVersion=localSkillVersion(config,app.id,process.env.BUDDY_CHAT_ID);
+const adminHostContext={appId:app.id,chatId:process.env.BUDDY_CHAT_ID,chatType:process.env.BUDDY_CHAT_TYPE,sender:{id:process.env.BUDDY_USER_ID,type:process.env.BUDDY_SENDER_TYPE,owner:process.env.BUDDY_OWNER==='true'},scheduledTask:scheduled};
+const adminHost=process.env.BUDDY_ADMIN_HOST==='true'?groupAdminRuntime(config,adminHostContext):null;if(process.env.BUDDY_ADMIN_HOST==='true'&&!adminHost)throw Error('管理员本机授权无效');
+const adminHostReadTools=new Set(['read_skill','list_group_local_skills','read_group_local_skill','list_group_skill_scripts','get_group_profile','get_weather','list_folder_files','read_folder_document','read_document','list_document_blocks','list_local_files','search_local_files','read_local_file','search_memory','list_conversation_images']);
+
 function refreshToolAuthorization(name,args={}){
- const current=loadConfig();if(ownerWorkspace&&groupOwnerDirectory(current,ownerGroupContext)!==ownerDirectory)throw Error('本人运行目录绑定已变化');const chatType=process.env.BUDDY_CHAT_TYPE,chatId=process.env.BUDDY_CHAT_ID;if(workspace&&workspaceForContext(root,{appId:app.id,chatId,chatType,config:current})!==workspace)throw Error('群工作目录绑定已变化');if(chatType==='group'&&localSkillVersion(current,app.id,chatId)!==initialLocalSkillVersion)throw Error('本群 Skill 授权已变化，请重新提出请求');
+ const current=loadConfig();if(adminHost&&JSON.stringify(groupAdminRuntime(current,adminHostContext))!==JSON.stringify(adminHost))throw Error('管理员本机授权已变化');if(ownerWorkspace&&groupOwnerDirectory(current,ownerGroupContext)!==ownerDirectory)throw Error('本人运行目录绑定已变化');const chatType=process.env.BUDDY_CHAT_TYPE,chatId=process.env.BUDDY_CHAT_ID;if(workspace&&workspaceForContext(root,{appId:app.id,chatId,chatType,config:current})!==workspace)throw Error('群工作目录绑定已变化');if(chatType==='group'&&localSkillVersion(current,app.id,chatId)!==initialLocalSkillVersion)throw Error('本群 Skill 授权已变化，请重新提出请求');
  policy=authorizeTool(current,{appId:app.id,chatId,chatType,senderId:process.env.BUDDY_USER_ID,senderType:process.env.BUDDY_SENDER_TYPE,owner:process.env.BUDDY_OWNER==='true',scheduled},name,args);
  if(['list_archive_images','save_group_image'].includes(name)&&!archiveTarget(current,app.id,chatId))throw Error('当前群图片归档未配置');
 }
@@ -41,11 +46,12 @@ async function recordTask(event){
 const requestPlan=new RequestPlan(recordTask);
 const planning=!scheduled&&process.env.BUDDY_REQUEST_PLAN==='true'&&Boolean(process.env.BUDDY_MEMORY_CONTEXT&&process.env.BUDDY_BROKER_TOKEN);
 function tool(name,description,inputSchema,fn,readOnly=false){
+ if(adminHost&&(!readOnly||!adminHostReadTools.has(name)))return;
  if(process.env.BUDDY_OWNER_HOST==='true'&&!readOnly&&!['write_local_file','workspace_action','prepare_group_document_create_review','prepare_group_card_review','prepare_group_review_composite','prepare_group_document_review','prepare_group_document_image_review','prepare_group_archive_review','prepare_group_review','prepare_group_image_review','prepare_group_schedule_review','prepare_group_image_schedule_review','prepare_owner_source_review'].includes(name))return;
  const effect=planning&&!readOnly&&!['send_interactive_card','report_progress'].includes(name);
  server.registerTool(name,{description,inputSchema:{...inputSchema,...(effect?{task_step_id:z.string().min(1).max(40).describe('set_task_plan中对应动作的ID')}:{})},annotations:{readOnlyHint:readOnly,destructiveHint:!readOnly}},async args=>{try{
   refreshToolAuthorization(name,args);if(ownerWorkspace&&['list_local_files','search_local_files','read_local_file','write_local_file','workspace_action'].includes(name)){if(!process.env.BUDDY_MEMORY_CONTEXT||!process.env.BUDDY_BROKER_TOKEN)throw Error('本人授权上下文无效');const r=await fetch('http://127.0.0.1:'+(process.env.BUDDY_CENTER_PORT||config.port)+'/internal/owner-workspace-authorize',{method:'POST',headers:{'Content-Type':'application/json','X-Buddy-Capability':process.env.BUDDY_BROKER_TOKEN},body:JSON.stringify({context:process.env.BUDDY_MEMORY_CONTEXT,tool:name}),signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('本人或群授权已撤销或无法验证');refreshToolAuthorization(name,args);}const {task_step_id,...input}=args;if(effect)requestPlan.guard(name,task_step_id);
-  const result=await executeTaskTool({name,args:input,run:fn,api,deliveryScope:{chatId:process.env.BUDDY_CHAT_ID,threadId:process.env.BUDDY_TOPIC_ID||'',senderApp:creds.FEISHU_APP_ID},record:event=>requestPlan.observe(event,task_step_id),id:crypto.randomUUID()});if(name==='read_conversation_image')return {content:[{type:'image',mimeType:result.mimeType,data:result.data}]};return {content:[{type:'text',text:JSON.stringify(result)}]};
+  const result=await executeTaskTool({name,args:input,run:fn,api,deliveryScope:{chatId:process.env.BUDDY_CHAT_ID,threadId:process.env.BUDDY_TOPIC_ID||'',senderApp:creds.FEISHU_APP_ID},record:event=>requestPlan.observe(event,task_step_id),id:crypto.randomUUID()});if(adminHost)refreshToolAuthorization(name,input);if(name==='read_conversation_image')return {content:[{type:'image',mimeType:result.mimeType,data:result.data}]};return {content:[{type:'text',text:JSON.stringify(result)}]};
  }catch(e){const message=e.message.replaceAll(creds.FEISHU_APP_SECRET,'[REDACTED]');return {isError:true,content:[{type:'text',text:name==='generate_and_send_image'&&e.code==='codex_quota_exhausted'?'codex_quota_exhausted: '+message:message}]};}});
 }
 if(planning){
