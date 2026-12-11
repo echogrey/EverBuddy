@@ -45,6 +45,7 @@ test('owner private request inherits local SDK settings and receives existing br
  assert.equal(threadOptions.workingDirectory,'/tmp');assert.equal(threadOptions.approvalPolicy,undefined);
  assert.equal(threadOptions.sandboxMode,undefined);assert.equal(threadOptions.webSearchMode,undefined);
  assert.match(prompt,/本机 Codex 工具、技能及权限遵循用户本地配置/);
+ assert.match(prompt,/read-feishu-wiki/);assert.match(prompt,/勿通过 shell 拼接用户文本/);
  assert.doesNotMatch(prompt,/禁止本地命令/);
 });
 
