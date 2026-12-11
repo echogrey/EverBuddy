@@ -1,0 +1,9 @@
+// Only completed observations with a reliable baseline are additive.
+export function summarizeUsage(lines,{since,until}={}){
+ const start=Date.parse(since),end=until?Date.parse(until):Infinity;if(!Number.isFinite(start)||!(end>start))throw Error('必须提供有效的起止时间');const groups=new Map();let skipped=0;
+ for(const line of lines){let row;try{row=JSON.parse(line)}catch{continue}if(row.event!=='agent_usage')continue;const at=Date.parse(row.at);if(!Number.isFinite(at)||at<start||at>=end)continue;if(!['turn','since_previous_observation'].includes(row.usageScope)){skipped++;continue}const values=[row.inputTokens,row.cachedInputTokens,row.outputTokens];if(values.some(v=>!Number.isSafeInteger(v)||v<0)||values[1]>values[0]){skipped++;continue}const label=typeof row.category==='string'&&row.category?row.category:(row.chatType==='p2p'?'private-chat':row.chatType==='group'?'group-chat':'other-chat'),existing=groups.get(label)||{category:label,observations:0,inputTokens:0,cachedInputTokens:0,outputTokens:0};existing.observations++;existing.inputTokens+=values[0];existing.cachedInputTokens+=values[1];existing.outputTokens+=values[2];groups.set(label,existing)}
+ return {since:new Date(start).toISOString(),until:Number.isFinite(end)?new Date(end).toISOString():null,groups:[...groups.values()].sort((a,b)=>a.category.localeCompare(b.category)),skippedUnreliable:skipped,limitation:'仅包含可验证基线的已完成观测；增量可能包含上次观测后失败轮次，缓存输入包含在输入中，不等同账户配额或费用。'};
+}
+export function incrementalThreadUsage(total,previous){
+ if(!total||!previous)return null;const fields=['input_tokens','cached_input_tokens','output_tokens'],result={};for(const key of fields){const a=total[key],b=previous[key];if(!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||a<0||b<0||a<b)return null;result[key]=a-b;}if(result.cached_input_tokens>result.input_tokens)return null;return {...result,usage_scope:'since_previous_observation'};
+}

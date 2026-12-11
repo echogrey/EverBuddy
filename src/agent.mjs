@@ -1,3 +1,4 @@
+import {incrementalThreadUsage} from './usage-report.mjs';
 import {getThreadCompactionState,sameCompaction} from './session-compaction.mjs';
 import {localSkillCatalog,localSkillVersion} from './group-local-skills.mjs';
 import {incomingScope} from './incoming-scope.mjs';
@@ -23,7 +24,7 @@ import {readBasePersona} from './persona.mjs';
 import {loadMemory,contextKnowledge} from './memory.mjs';
 export {root};
 export function createAgent(appId='main',brokerToken='',dependencies={}) {
- return {async run(text,{threadId,signal,chatId='',chatType='p2p',topicId='',messageId='',messageCreatedAt=0,replyToMessageId='',longMemory=null,companionshipContext=null,taskContext=[],memoryContext='',toolPort=null,summaryMode=false,scheduledTask=false,responseSchema,scopeTag='',timezone='',images=[],sender={},history=[],onThread=()=>{},onProgress=()=>{},onSideEffectRisk=()=>{},onTiming=()=>{},verifyAccess=()=>{},restorePrivateDay}={}){
+ return {async run(text,{threadId,signal,chatId='',chatType='p2p',topicId='',messageId='',messageCreatedAt=0,replyToMessageId='',longMemory=null,companionshipContext=null,taskContext=[],memoryContext='',toolPort=null,summaryMode=false,scheduledTask=false,responseSchema,scopeTag='',timezone='',images=[],sender={},history=[],onThread=()=>{},onProgress=()=>{},onSideEffectRisk=()=>{},onTiming=()=>{},onUsage=()=>{},verifyAccess=()=>{},restorePrivateDay}={}){
   const settings=(dependencies.loadSettings||loadConfig)();const initialGroupWorkspace=chatType==='group'?groupWorkspaceBinding(settings,appId,chatId,{appRoot:root}):null;const localPrivate=useLocalPrivateRuntime(settings,{chatType,sender,summaryMode,scheduledTask});const ownerRuntime=groupOwnerRuntime(settings,{appId,chatId,chatType,sender,summaryMode,scheduledTask});const adminRuntime=groupAdminRuntime(settings,{appId,chatId,chatType,sender,summaryMode,scheduledTask}),hostRuntime=ownerRuntime||adminRuntime?.directory;const started=Date.now();const policy={...policyFor(settings,chatType,{appId,chatId}),...(scheduledTask?{localFileWrite:false,documentWrite:false,imageGeneration:false}:{})};const workspace=policy.localFiles&&!summaryMode?workspaceForContext(root,{appId,chatId,chatType,config:settings}):null;const localAccess=workspace?{[workspace]:canWriteLocal(policy,chatType)?'write':'read'}:{};
   const scope=crypto.createHash('sha256').update(appId+':'+chatId+':'+chatType+(topicId?':'+topicId:'')+(summaryMode?':summary':'')+(scopeTag?':'+scopeTag:'')+(adminRuntime?':admin:'+sender.id:'')).digest('hex').slice(0,24);
   const home=path.join(root,'.private/codex',scope);fs.mkdirSync(home,{recursive:true,mode:0o700});
@@ -62,8 +63,10 @@ export function createAgent(appId='main',brokerToken='',dependencies={}) {
   if(localPrivate)prompt=prompt.replace('禁止本地命令；按本轮permissions和已提供工具执行。本地文件读取需要localFiles；写入还需要localFileWrite（旧配置未设时仅私聊允许）。允许写入时使用write_local_file创建或修改workspace内文本，禁止越界，不支持执行代码。不要将不可用的终端命令与已经授权的文件工具混淆。','本机 Codex 工具、技能及权限遵循用户本地配置；飞书专用工具仍受对应资源权限限制。');
   const {events}=await thread.runStreamed([{type:'text',text:prompt},...images.map(p=>({type:'local_image',path:p}))],{signal,...(responseSchema?{outputSchema:responseSchema}:{})});
   const provenance=ownerRuntime?createGroupOwnerProvenance({workingDirectory:ownerRuntime,groupDirectory:initialGroupWorkspace||ownerRuntime,safeTools:['get_weather','get_group_profile','list_local_files','search_local_files','read_local_file','list_conversation_images','read_conversation_image'].map(tool=>({server:'buddy',tool}))}):null;
-  const result=await collectResponse(events,{onEvent:event=>{if(hostRuntime)verifyAccess();if(adminRuntime&&JSON.stringify(groupAdminRuntime((dependencies.loadSettings||loadConfig)(),{appId,chatId,chatType,sender,summaryMode,scheduledTask}))!==JSON.stringify(adminRuntime))throw Error('管理员本机运行授权已变化');provenance?.observe(event)},finalOnly:Boolean(responseSchema),onThread:id=>{activeThreadId=id;fs.writeFileSync(versionFile,version,{mode:0o600});onThread(id);},onProgress,onSideEffectRisk,onTiming,started});
+  let totalUsage;const result=await collectResponse(events,{onUsage:u=>{totalUsage=u},onEvent:event=>{if(hostRuntime)verifyAccess();if(adminRuntime&&JSON.stringify(groupAdminRuntime((dependencies.loadSettings||loadConfig)(),{appId,chatId,chatType,sender,summaryMode,scheduledTask}))!==JSON.stringify(adminRuntime))throw Error('管理员本机运行授权已变化');provenance?.observe(event)},finalOnly:Boolean(responseSchema),onThread:id=>{activeThreadId=id;fs.writeFileSync(versionFile,version,{mode:0o600});onThread(id);},onProgress,onSideEffectRisk,onTiming,started});
   if(trackPrivate&&activeThreadId){try{const after=getCompaction(activeThreadId),safe=after&&(activeThreadId===threadId&&before?sameCompaction(before,after):after.marker===-1);const record={threadId:activeThreadId,...((after||before)?{compaction:after||before}:{}),historyNeedsRestore:Boolean(after?!safe:before),consecutiveRestores:restoreNeeded&&(after?!safe:before)?(relevant?.consecutiveRestores||0)+1:0};const tmp=compactionFile+'.'+crypto.randomUUID()+'.tmp';fs.writeFileSync(tmp,JSON.stringify(record),{flag:'wx',mode:0o600});fs.renameSync(tmp,compactionFile)}catch{/* Missing metadata is treated as unverified on a later turn. */}}
+  // Persist cumulative thread totals before reporting a delta; a missing or corrupt baseline is never guessed.
+  if(activeThreadId&&totalUsage){try{const file=path.join(home,'usage-totals.json');let previous={};try{previous=JSON.parse(fs.readFileSync(file,'utf8'))}catch{}const zero={input_tokens:0,cached_input_tokens:0,output_tokens:0};if(!incrementalThreadUsage(totalUsage,zero))throw Error('用量观测无效');const baseline=threadId&&activeThreadId===threadId?previous[activeThreadId]:zero,delta=incrementalThreadUsage(totalUsage,baseline);const next={...previous,[activeThreadId]:totalUsage},tmp=file+'.'+crypto.randomUUID()+'.tmp';fs.writeFileSync(tmp,JSON.stringify(next),{flag:'wx',mode:0o600});fs.renameSync(tmp,file);if(delta)try{onUsage(delta)}catch{/* Usage reporting must not break the reply. */}}catch{/* Missing baselines or storage failure must never fabricate usage. */}}
   if(chatType==='group'&&groupWorkspaceBinding((dependencies.loadSettings||loadConfig)(),appId,chatId,{appRoot:root})!==initialGroupWorkspace)throw Error('群工作目录绑定已变化，请重新提出请求');
   if(chatType==='group'&&localSkillVersion((dependencies.loadSettings||loadConfig)(),appId,chatId)!==initialGroupLocalSkillVersion)throw Error('本群 Skill 授权已变化，请重新提出请求');
   if(groupFiles&&readGroupContextFiles((dependencies.loadSettings||loadConfig)(),appId,chatId,{now:groupContextNow}).version!==groupFiles.version)throw Error('群上下文已变化，请重新提出请求');
@@ -73,7 +76,7 @@ export function createAgent(appId='main',brokerToken='',dependencies={}) {
  }};
 }
 
-export async function collectResponse(events, { finalOnly = false, onThread = () => {}, onProgress = () => {}, onSideEffectRisk = () => {}, onEvent = () => {}, onTiming = () => {}, started = Date.now() } = {}) {
+export async function collectResponse(events, { finalOnly = false, onThread = () => {}, onProgress = () => {}, onSideEffectRisk = () => {}, onEvent = () => {}, onTiming = () => {}, onUsage = () => {}, started = Date.now() } = {}) {
   const messages = [];
   let imageSent = false;let deliveryEnd=0;let cardSent=false,waitingUser=false;let plan=null;
   let mentionSent = false;let reviewPending=false;let completed=false;let reconnectNotice='';let toolFailed=false;
@@ -98,7 +101,7 @@ export async function collectResponse(events, { finalOnly = false, onThread = ()
     }
     if(event.type==='item.completed'&&event.item.type==='mcp_tool_call'&&event.item.tool==='send_interactive_card'&&!event.item.result?.isError){for(const b of event.item.result?.content||[])try{const r=JSON.parse(b.text);cardSent||=r.sent===true;waitingUser||=r.waiting_user===true;if(r.sent)deliveryEnd=messages.length;}catch{}}
     if(event.type==='item.completed'&&event.item.type==='mcp_tool_call'&&['set_task_plan','update_task_step'].includes(event.item.tool)&&!event.item.result?.isError){for(const b of event.item.result?.content||[])try{const r=JSON.parse(b.text);if(r.request_plan?.steps)plan=r.request_plan;}catch{}}
-    if (event.type === 'turn.completed') {completed=true;break;} // Do not wait for CLI/MCP shutdown after a completed turn.
+    if (event.type === 'turn.completed') {if(event.usage)onUsage(event.usage);completed=true;break;} // Do not wait for CLI/MCP shutdown after a completed turn.
     if (event.type === 'turn.failed') throw asQuotaError(event.error)||new Error(event.error?.message||'模型执行失败');
     if (event.type === 'error') {if(event.message?.startsWith('Reconnecting... ')){reconnectNotice=event.message;onTiming('模型连接重试：'+event.message,Date.now()-started);continue;}throw asQuotaError(event)||new Error(event.message);}
   }
