@@ -4,7 +4,7 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { root } from '../src/agent.mjs';
 import {backgroundServicePath} from '../src/personal-runtime.mjs';
-import {serviceLabel,legacyServiceLabels,matchesServiceDefinition} from '../src/service-identity.mjs';
+import {serviceLabel,legacyServiceLabels,matchesServiceDefinition,matchesLoadedService} from '../src/service-identity.mjs';
 
 if(process.platform!=='darwin')throw new Error('此守护脚本仅支持 macOS；其他系统请使用 npm start 并自行配置进程管理。');
 const label = serviceLabel;
@@ -19,13 +19,14 @@ function ownDefinition(){
 if (action === 'status') {
   const result = run(['print', `${domain}/${label}`]);
   if(result.status===0){
-    try{ownDefinition();console.log('服务配置指向当前安装；请核对实际进程。\n'+result.stdout.split('\n').filter(line => /state =|pid =|last exit code/.test(line)).join('\n'));}
+    try{ownDefinition();if(!matchesLoadedService(result.stdout,{root,node:process.execPath}))throw Error();console.log('服务配置和已加载程序指向当前安装；请核对实际进程。\n'+result.stdout.split('\n').filter(line => /state =|pid =|last exit code/.test(line)).join('\n'));}
     catch{console.log('同名 EverBuddy 服务已加载，但无法确认属于当前安装；请先核实实际进程与配置。');}
   }else console.log('EverBuddy 后台服务尚未加载。');
   if(result.status!==0&&fs.existsSync(path.join(root,'.private/service.lock')))console.log('服务锁仍存在；请核实是否有前台服务或异常退出遗留的锁。');
 } else if (action === 'stop') {
   if(!fs.existsSync(plist))throw new Error('未找到当前安装的后台服务配置；请先核实实际服务，不会停止其他实例。');
   ownDefinition();
+  const loaded=run(['print',`${domain}/${label}`]);if(loaded.status===0&&!matchesLoadedService(loaded.stdout,{root,node:process.execPath}))throw new Error('已加载的同名服务不属于当前安装或无法核实，不会停止。');
   const result = run(['bootout', domain, plist]);
   console.log(result.status === 0 ? 'EverBuddy 后台服务已停止。' : '服务未加载或停止失败。');
 } else if (action === 'install') {
