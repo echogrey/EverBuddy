@@ -18,7 +18,10 @@ function ownDefinition(){
 }
 if (action === 'status') {
   const result = run(['print', `${domain}/${label}`]);
-  console.log(result.status === 0 ? result.stdout.split('\n').filter(line => /state =|pid =|last exit code/.test(line)).join('\n') : 'EverBuddy 后台服务尚未加载。');
+  if(result.status===0){
+    try{ownDefinition();console.log('服务配置指向当前安装；请核对实际进程。\n'+result.stdout.split('\n').filter(line => /state =|pid =|last exit code/.test(line)).join('\n'));}
+    catch{console.log('同名 EverBuddy 服务已加载，但无法确认属于当前安装；请先核实实际进程与配置。');}
+  }else console.log('EverBuddy 后台服务尚未加载。');
   if(result.status!==0&&fs.existsSync(path.join(root,'.private/service.lock')))console.log('服务锁仍存在；请核实是否有前台服务或异常退出遗留的锁。');
 } else if (action === 'stop') {
   if(!fs.existsSync(plist))throw new Error('未找到当前安装的后台服务配置；请先核实实际服务，不会停止其他实例。');
