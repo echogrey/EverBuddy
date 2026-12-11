@@ -52,7 +52,7 @@ export function createGroupMemberAgent({appId='main',brokerToken='',getSettings=
    for(let count=0;count<maxSteps;count++){
     signal?.throwIfAborted();checkFiles();if(!groupRole(getSettings(),context))throw Error('当前群成员授权已撤销');
     const payload=JSON.stringify({...base,steps});if(payload.length>160000)throw Error('群任务上下文过长，请缩小范围后重试');
-    const result=await container.run({prompt:payload,model:settings.model,images,signal,webSearchEnabled:groupContext(getSettings(),appId,chatId).webSearchEnabled,allowFormatRetry:steps.length===0});
+    const result=await container.run({prompt:payload,model:settings.model,images,signal,webSearchEnabled:groupContext(getSettings(),appId,chatId).webSearchEnabled,allowFormatRetry:steps.length===0,onUsage:options.onUsage});
     checkFiles();if(!result||typeof result.answer!=='string'||typeof result.tool!=='string'||typeof result.arguments_json!=='string')throw Error('群成员隔离模型输出格式无效');
     if(!result.tool){if(result.answer.trim())return result.answer.trim();if(delivered)return {text:'[已完成工具投递]',silent:true};throw Error('群成员隔离模型没有返回有效回复');}
     if(!names.has(result.tool))throw Error('群成员请求了未授权工具');

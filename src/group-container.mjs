@@ -1,3 +1,4 @@
+import {incrementalThreadUsage} from './usage-report.mjs';
 import {asQuotaError} from './quota-errors.mjs';
 import {ensureColima} from './group-colima-runtime.mjs';
 import {localProxyPort,openColimaTunnel} from './group-colima-tunnel.mjs';
@@ -21,7 +22,7 @@ export function docker(args,{input,signal,timeout=30000,host=''}={}){
 }
 function readAuth(){try{return fs.readFileSync(path.join(process.env.CODEX_HOME||path.join(os.homedir(),'.codex'),'auth.json'))}catch{throw Error('本机 Codex 登录信息不可用，无法启动群成员隔离环境')}}
 export function createGroupContainer({runDocker=docker,readCodexAuth=readAuth,image='everbuddy-member:dev',host='',colimaProfile='',proxyBridge=false,ensureRuntime=ensureColima,openTunnel=openColimaTunnel,getProxyPort=localProxyPort}={}){
- return {async run({prompt,model,images=[],signal,webSearchEnabled=false,allowFormatRetry=true}){
+ return {async run({prompt,model,images=[],signal,webSearchEnabled=false,allowFormatRetry=true,onUsage=()=>{}}){
   const token=crypto.randomBytes(8).toString('hex'),name='everbuddy-member-'+token,proxy=name+'-proxy',volume=name+'-socket';let created=false,proxied=false,volumed=false,tunnel;
   const run=(args,options={})=>runDocker(args,{...options,host});
   try{
@@ -46,9 +47,9 @@ export function createGroupContainer({runDocker=docker,readCodexAuth=readAuth,im
    const args=['exec','-i','--user','501:1000','-e','CODEX_HOME=/run/codex','-e','HOME=/run/codex','-e','HTTPS_PROXY=http://127.0.0.1:3128','-e','HTTP_PROXY=http://127.0.0.1:3128',name,'codex','exec','--json','--skip-git-repo-check','--ephemeral','-s','read-only','-c','features.shell_tool=false','-c','features.plugins=false','-c','features.remote_plugin=false','-c','features.skill_search=false','-c','features.code_mode=false','-c','features.code_mode_only=false','-c','web_search="'+(webSearchEnabled===true?'live':'disabled')+'"',...(model?['-m',model]:[]),'--output-schema','/tmp/output-schema.json',...imageArgs,'-'];
    for(let attempt=0;attempt<(allowFormatRetry?2:1);attempt++){
     const input=attempt?prompt+'\n上一次回复为空或格式无效。请严格按输出 schema 返回非空的回答或有效工具调用，不执行额外操作。':prompt;
-    const output=await run(args,{input,signal,timeout:540000});let answer='',complete=false;
-    for(const line of output.split('\n').filter(Boolean)){let event;try{event=JSON.parse(line)}catch{throw Error('群成员隔离模型输出格式无效')}const reconnect=event.type==='error'&&/^Reconnecting\.\.\.\s+\d+\/\d+\s+\(request timed out\)$/i.test(event.message||'');if(event.type==='turn.failed'||(event.type==='error'&&!reconnect))throw asQuotaError(event.error||event)||Error('群成员隔离模型执行失败');if(event.type==='item.completed'&&event.item?.type==='agent_message')answer=event.item.text;if(event.type==='turn.completed')complete=true;}
-    if(!complete)throw Error('群成员隔离模型未完成');let result;try{result=JSON.parse(answer)}catch{}const valid=result&&typeof result.answer==='string'&&typeof result.tool==='string'&&typeof result.arguments_json==='string'&&(result.tool||result.answer.trim()||!allowFormatRetry);if(valid)return result;
+    const output=await run(args,{input,signal,timeout:540000});let answer='',complete=false,usage=null;
+    for(const line of output.split('\n').filter(Boolean)){let event;try{event=JSON.parse(line)}catch{throw Error('群成员隔离模型输出格式无效')}const reconnect=event.type==='error'&&/^Reconnecting\.\.\.\s+\d+\/\d+\s+\(request timed out\)$/i.test(event.message||'');if(event.type==='turn.failed'||(event.type==='error'&&!reconnect))throw asQuotaError(event.error||event)||Error('群成员隔离模型执行失败');if(event.type==='item.completed'&&event.item?.type==='agent_message')answer=event.item.text;if(event.type==='turn.completed'){complete=true;usage=event.usage||null;}}
+    if(!complete)throw Error('群成员隔离模型未完成');const measured=incrementalThreadUsage(usage,{input_tokens:0,cached_input_tokens:0,output_tokens:0});if(measured)try{onUsage({...measured,usage_scope:'turn'})}catch{/* Telemetry must not interrupt member tasks. */}let result;try{result=JSON.parse(answer)}catch{}const valid=result&&typeof result.answer==='string'&&typeof result.tool==='string'&&typeof result.arguments_json==='string'&&(result.tool||result.answer.trim()||!allowFormatRetry);if(valid)return result;
     if(attempt+1===(allowFormatRetry?2:1))throw Error('群成员隔离模型没有返回有效回复');
    }
 
