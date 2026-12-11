@@ -4,7 +4,7 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { root } from '../src/agent.mjs';
 import {backgroundServicePath} from '../src/personal-runtime.mjs';
-import {serviceLabel,legacyServiceLabel,matchesServiceDefinition} from '../src/service-identity.mjs';
+import {serviceLabel,legacyServiceLabels,matchesServiceDefinition} from '../src/service-identity.mjs';
 
 if(process.platform!=='darwin')throw new Error('此守护脚本仅支持 macOS；其他系统请使用 npm start 并自行配置进程管理。');
 const label = serviceLabel;
@@ -29,8 +29,7 @@ if (action === 'status') {
   const result = run(['bootout', domain, plist]);
   console.log(result.status === 0 ? 'EverBuddy 后台服务已停止。' : '服务未加载或停止失败。');
 } else if (action === 'install') {
-  const legacyPlist=path.join(os.homedir(),'Library/LaunchAgents',`${legacyServiceLabel}.plist`);
-  if(fs.existsSync(legacyPlist)||run(['print',`${domain}/${legacyServiceLabel}`]).status===0)throw new Error('检测到旧 Slo-Buddy 后台服务或配置。请先确认所属实例、停止旧服务并处理旧配置后再安装，避免重复消费；本命令不会更改旧服务。');
+  for(const legacy of legacyServiceLabels){const legacyPlist=path.join(os.homedir(),'Library/LaunchAgents',`${legacy}.plist`);if(fs.existsSync(legacyPlist)||run(['print',`${domain}/${legacy}`]).status===0)throw new Error(`检测到旧后台服务或配置 ${legacy}。请先确认所属实例、停止旧服务并处理旧配置后再安装，避免重复消费；本命令不会更改旧服务。`);}
   const lock = path.join(root, '.private/service.lock');
   if (fs.existsSync(lock)) throw new Error('服务锁已存在。请先确认没有服务运行；若为异常退出的遗留锁，核实后手动清理。');
   if(run(['print',`${domain}/${label}`]).status===0)throw new Error('已有同名 EverBuddy 服务正在运行，请先核实其所属实例，不会覆盖或重复启动。');
