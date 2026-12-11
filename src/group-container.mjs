@@ -9,6 +9,10 @@ import path from 'node:path';
 import {spawn} from 'node:child_process';
 
 const outputSchema={type:'object',additionalProperties:false,properties:{answer:{type:'string'},tool:{type:'string'},arguments_json:{type:'string'}},required:['answer','tool','arguments_json']};
+export function containerModelFailure(output){
+ for(const line of String(output||'').split('\n')){let event;try{event=JSON.parse(line)}catch{continue}if(!['error','turn.failed'].includes(event?.type))continue;const detail=JSON.stringify(event.error||event.message||{});const quota=asQuotaError(detail);if(quota)return quota;if(/model_not_found|model_not_in_accessible_catalog/i.test(detail))return Error('隔离模型不可用：请检查账号模型权限及群成员镜像版本；项目升级后需重建镜像');}
+ return Error('隔离容器执行失败，请检查 Docker 和镜像');
+}
 export function docker(args,{input,signal,timeout=30000,host=''}={}){
  return new Promise((resolve,reject)=>{
   let output='',settled=false;const env={...process.env,...(host?{DOCKER_HOST:host}:{})};
@@ -16,7 +20,7 @@ export function docker(args,{input,signal,timeout=30000,host=''}={}){
   const timer=setTimeout(()=>child.kill('SIGKILL'),timeout);const abort=()=>child.kill('SIGKILL');signal?.addEventListener('abort',abort,{once:true});
   child.stdout.on('data',part=>{output+=part;if(output.length>2000000)child.kill('SIGKILL')});child.stderr.resume();
   child.on('error',()=>{if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);reject(Error('隔离容器无法启动，请检查 Docker 和镜像'))});
-  child.on('close',code=>{if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);if(code!==0)reject(signal?.aborted?signal.reason:Error('隔离容器执行失败，请检查 Docker 和镜像'));else resolve(output)});
+  child.on('close',code=>{if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);if(code!==0)reject(signal?.aborted?signal.reason:(args[0]==='exec'&&args.includes('codex')?containerModelFailure(output):Error('隔离容器执行失败，请检查 Docker 和镜像')));else resolve(output)});
   child.stdin.on('error',()=>{});child.stdin.end(input);
  });
 }
