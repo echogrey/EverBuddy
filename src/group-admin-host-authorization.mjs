@@ -1,3 +1,5 @@
+import {groupOwnerRuntime} from './group-owner-runtime.mjs';
+import {groupRole} from './group-access.mjs';
 import {groupAdminRuntime} from './group-admin-runtime.mjs';
 import {authorizeTool} from './tool-authorization.mjs';
 
@@ -10,5 +12,14 @@ export function authorizeDelegatedGroupHost(d,{config,store,appId,privateChatFor
   if(d.kind==='card')authorizeTool(config,{appId,chatId:d.group,chatType:'group',senderId:d.delegation.requester,senderType:'user',owner:false,scheduled:false},'send_interactive_card');
   if(d.kind==='document')authorizeTool(config,{appId,chatId:d.group,chatType:'group',senderId:d.delegation.requester,senderType:'user',owner:false,scheduled:false},'append_document');
   return JSON.stringify(current)===JSON.stringify(d.delegation);
+ }catch{return false;}
+}
+
+// Recheck the correct host grant throughout document read, write and readback.
+export function authorizeReviewedDocumentExecution(ctx,d,{config,store,appId,privateChatFor}){
+ try{
+  if(!config.apps.some(x=>x.id===appId&&x.enabled)||!store.users?.includes(ctx.senderId)||!store.groups?.includes(ctx.scope.chat)||(ctx.scope.topic&&store.topics?.[ctx.scope.topic]?.chatId!==ctx.scope.chat)||!groupRole(config,{appId,chatId:ctx.scope.chat,senderId:ctx.senderId,senderType:'user',owner:true}))return false;
+  if(d?.delegation){if(d.kind!=='document'||d.owner!==ctx.senderId||d.group!==ctx.scope.chat||(d.topic||'')!==(ctx.scope.topic||'')||d.sourceId!==ctx.sourceId)return false;return authorizeDelegatedGroupHost(d,{config,store,appId,privateChatFor});}
+  return Boolean(groupOwnerRuntime(config,{appId,chatId:ctx.scope.chat,chatType:'group',sender:{id:ctx.senderId,type:'user',owner:true}}));
  }catch{return false;}
 }
