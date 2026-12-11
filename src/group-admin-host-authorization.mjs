@@ -1,0 +1,10 @@
+import {groupAdminRuntime} from './group-admin-runtime.mjs';
+
+// Revalidate both the requesting administrator and the paired recipient.
+export function authorizeDelegatedGroupHost(d,{config,store,appId,privateChatFor}){
+ try{
+  if(!d?.delegation||!config.apps.some(x=>x.id===appId&&x.enabled)||!store.groups?.includes(d.group)||!store.users?.includes(d.owner)||typeof d.privateChat!=='string'||!d.privateChat||privateChatFor(d.owner)!==d.privateChat||d.owner!==d.delegation.reviewer||(d.topic&&store.topics?.[d.topic]?.chatId!==d.group))return false;
+  const current=groupAdminRuntime(config,{appId,chatId:d.group,chatType:'group',sender:{id:d.delegation.requester,type:'user',owner:false}});
+  return JSON.stringify(current)===JSON.stringify(d.delegation);
+ }catch{return false;}
+}
