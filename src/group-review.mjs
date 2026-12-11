@@ -259,10 +259,10 @@ export function createGroupReviewQueue({store,app,privateChatFor,authorizeGroup,
   },
   async approveClassified(ctx,{history=[],stillValid=()=>true}={}){
    if(!privateOwner(ctx)||ctx.scheduled||typeof classifyReview!=='function')return null;
-   const current=()=>Object.values(reviews()).filter(d=>d.app===app&&d.owner===ctx.senderId&&d.privateChat===ctx.scope.chat&&d.status==='pending'&&!d.kind&&now()-d.createdAt<=86400000).sort((a,b)=>b.createdAt-a.createdAt);
-   const initial=current();if(!initial.length)return null;for(const d of initial)validateDraft(d);
-   const candidates=await Promise.all(initial.map(async d=>({id:d.id,group:String(await groupLabelFor(d.group)||d.group).slice(0,100),content:d.content})));if(!stillValid()||!privateOwner(ctx))throw Error('本人授权已变化');
-   const selected=await decideReviewSelection({text:ctx.originalText,history,drafts:candidates,classify:prompt=>classifyReview(prompt,ctx)});if(!selected)return null;
+   const current=()=>Object.values(reviews()).filter(d=>d.app===app&&d.owner===ctx.senderId&&d.privateChat===ctx.scope.chat&&d.status==='pending'&&now()-d.createdAt<=86400000).sort((a,b)=>b.createdAt-a.createdAt);
+   const initial=current();if(!initial.some(d=>!d.kind))return null;for(const d of initial)validateDraft(d);
+   const candidates=await Promise.all(initial.map(async d=>({id:d.id,group:String(await groupLabelFor(d.group)||d.group).slice(0,100),kind:d.kind||'text',content:d.kind?'':d.content})));if(!stillValid()||!privateOwner(ctx))throw Error('本人授权已变化');
+   const selected=await decideReviewSelection({text:ctx.originalText,history,drafts:candidates,classify:prompt=>classifyReview(prompt,ctx)});if(!selected||initial.find(d=>d.id===selected)?.kind)return null;
    const latest=current(),labels=await Promise.all(latest.map(async d=>String(await groupLabelFor(d.group)||d.group).slice(0,100)));if(!stillValid()||!privateOwner(ctx)||JSON.stringify(initial.map(d=>[d.id,d.fingerprint]))!==JSON.stringify(current().map(d=>[d.id,d.fingerprint]))||JSON.stringify(labels)!==JSON.stringify(candidates.map(d=>d.group)))throw Error('审核内容、群名或授权已变化，请重新确认');for(const d of current())validateDraft(d);
    return this.approve({...ctx,originalText:'确认发送 '+selected},selected);
   },
