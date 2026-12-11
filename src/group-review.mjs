@@ -1,3 +1,4 @@
+import {shortReviewAffirmative} from './review-short-context.mjs';
 import {decideReviewSelection} from './review-intent.mjs';
 import {decideGroupSend} from './group-send-intent.mjs';
 import {validateCardArgs} from './cards.mjs';
@@ -13,7 +14,7 @@ const fingerprint=d=>digest([d.id,d.app,d.owner,d.privateChat,d.group,d.topic,d.
 
 // One app-local queue. Network effects are recorded before attempting delivery;
 // a crash or unverifiable receipt always requires manual reconciliation.
-export function createGroupReviewQueue({store,app,privateChatFor,authorizeGroup,authorizeDelegated=()=>false,authorizeProvenance=()=>false,authorizeImage=()=>false,sendPrivate,sendGroup,inspectImage,sendPrivateImage,sendGroupImage,sendGroupCard,previewArchive,commitArchive,previewDocumentImage,commitDocumentImage,previewDocument,commitDocument,previewDocumentCreate,commitDocumentCreate,previewSchedule,commitSchedule,classifySend=null,classifyReview=null,groupLabelFor=group=>group,now=Date.now}){
+export function createGroupReviewQueue({store,app,privateChatFor,authorizeGroup,authorizeDelegated=()=>false,authorizeProvenance=()=>false,authorizeImage=()=>false,sendPrivate,sendGroup,inspectImage,sendPrivateImage,sendGroupImage,sendGroupCard,previewArchive,commitArchive,previewDocumentImage,commitDocumentImage,previewDocument,commitDocument,previewDocumentCreate,commitDocumentCreate,previewSchedule,commitSchedule,classifySend=null,classifyReview=null,immediateReviewReply=null,groupLabelFor=group=>group,now=Date.now}){
  store.data.groupDirectDeliveries??={};for(const d of Object.values(store.data.groupDirectDeliveries))if(d.status==='sending')d.status='uncertain';
  store.data.groupReviews??={};for(const d of Object.values(store.data.groupReviews))if(['preview_sending','sending','revising'].includes(d.status))d.status='uncertain';store.save();
  const reviews=()=>store.data.groupReviews;
@@ -256,6 +257,15 @@ export function createGroupReviewQueue({store,app,privateChatFor,authorizeGroup,
    else {if(pending.length!==1||all[0]?.id!==pending[0]?.id)throw Error('待审核内容不唯一或最近一份已处理，请说明审核编号');draft=pending[0];}
    if(draft.kind&&draft.kind!=='image')throw Error('这份审核包含定时任务，请按预览明确确认');
    return this.approve(ctx,draft.id,{natural:true});
+  },
+  async approveImmediate(ctx,{stillValid=()=>true}={}){
+   if(!privateOwner(ctx)||ctx.scheduled||!ctx.sourceId||!shortReviewAffirmative(ctx.originalText)||typeof immediateReviewReply!=='function')return null;
+   const current=()=>Object.values(reviews()).filter(d=>d.app===app&&d.owner===ctx.senderId&&d.privateChat===ctx.scope.chat&&now()-d.createdAt<=86400000).sort((a,b)=>b.createdAt-a.createdAt);
+   const all=current(),pending=all.filter(d=>d.status==='pending');if(pending.length!==1||all[0]?.id!==pending[0].id||pending[0].kind||!pending[0].previewMessageId)return null;
+   const draft=pending[0];validateDraft(draft);const snapshot=JSON.stringify(all.map(d=>[d.id,d.status,d.fingerprint]));
+   const verify=async()=>{if(!stillValid()||!privateOwner(ctx)||JSON.stringify(current().map(d=>[d.id,d.status,d.fingerprint]))!==snapshot)return false;validateDraft(draft);return await immediateReviewReply(ctx,draft)===true;};
+   if(!await verify()||!await verify())return null;if(!stillValid()||!privateOwner(ctx)||JSON.stringify(current().map(d=>[d.id,d.status,d.fingerprint]))!==snapshot)throw Error('审核内容或授权已变化');validateDraft(draft);
+   return this.approve({...ctx,originalText:'确认发送 '+draft.id},draft.id);
   },
   async approveClassified(ctx,{history=[],stillValid=()=>true}={}){
    if(!privateOwner(ctx)||ctx.scheduled||typeof classifyReview!=='function')return null;

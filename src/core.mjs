@@ -1,3 +1,4 @@
+import {shortReviewAffirmative} from './review-short-context.mjs';
 import {mayClassifyReview} from './review-intent.mjs';
 import {naturalReviewApproval,naturalReviewExecution,naturalReviewCancel,naturalReviewOrdinal,naturalReviewQuotedText} from './group-review.mjs';
 import {asQuotaError,quotaMessage} from './quota-errors.mjs';
@@ -193,6 +194,7 @@ export class Bot {
       const ctx={scope:{app:this.appId,type:'private',chat:m.chat_id},owner:true,senderType:'user',senderId:user,originalText:text,replyTo:m.parent_id};
       if(this.groupReviews.list(ctx).length){try{await this.groupReviews.approveReferenced(ctx);await reply('已按确认发送到原群。');}catch(error){await reply(error.message);}return;}
     }
+    if(owner&&m.chat_type==='p2p'&&!quotaRetry&&!quotaReviewApproved&&m.message_type==='text'&&shortReviewAffirmative(text)&&this.groupReviews?.approveImmediate){const ctx={scope:{app:this.appId,type:'private',chat:m.chat_id},owner:true,senderType:'user',senderId:user,sourceId:m.message_id,originalText:text};if(this.groupReviews.list(ctx).length){try{const result=await this.groupReviews.approveImmediate(ctx);if(result){await reply('已按确认发送到原群。');return;}}catch(error){await reply(error.message);return;}}}
     const approval=owner&&m.chat_type==='p2p'&&text.match(/^确认(?:发送|创建|执行) ([A-F0-9]{16})$/);
     if(approval&&this.groupReviews){try{const result=await this.groupReviews.approve({scope:{app:this.appId,type:'private',chat:m.chat_id},owner:true,senderType:'user',senderId:user,originalText:text},approval[1]);await reply(result?.compositeDone?'已按确认完成组合任务。':result?.imageSent&&result?.scheduled?('已按确认发送图片并创建定时任务。'+(result.nextAt?' 下次执行：'+result.nextAt:'')):result?.scheduled?('已按确认创建定时任务。'+(result.nextAt?' 下次执行：'+result.nextAt:'')):result?.imageArchived?'已按确认归档群图片。':result?.documentImageInserted?'已按确认向群文档插入图片。':result?.documentCreated?'已按确认创建群文档：'+result.url:result?.documentUpdated?'已按确认更新群文档。':'已按确认发送到原群。');}catch(error){await reply(error.message);}return;}
     if(owner&&m.chat_type==='p2p'&&!quotaRetry&&!quotaReviewApproved&&m.message_type==='text'&&naturalReviewCancel(text)&&this.groupReviews){const ctx={scope:{app:this.appId,type:'private',chat:m.chat_id},owner:true,senderType:'user',senderId:user,originalText:text};if(this.groupReviews.list(ctx).length){try{this.groupReviews.cancelNatural(ctx);await reply('已取消这份待审核内容。');}catch(error){await reply(error.message);}return;}}
