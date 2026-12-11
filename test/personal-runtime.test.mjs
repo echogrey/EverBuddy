@@ -46,6 +46,7 @@ test('owner private request inherits local SDK settings and receives existing br
  assert.equal(threadOptions.sandboxMode,undefined);assert.equal(threadOptions.webSearchMode,undefined);
  assert.match(prompt,/本机 Codex 工具、技能及权限遵循用户本地配置/);
  assert.match(prompt,/read-feishu-wiki/);assert.match(prompt,/勿通过 shell 拼接用户文本/);assert.match(prompt,/只控制 EverBuddy 内置 MCP 文档工具/);
+ const payload=JSON.parse(prompt);assert.equal(payload.bridgePermissions.localFiles,false);assert.match(payload.permissions.localCodex,/依照用户本机 Codex 配置/);assert.equal(payload.permissions.localFiles,undefined);
  assert.doesNotMatch(prompt,/禁止本地命令/);
 });
 
