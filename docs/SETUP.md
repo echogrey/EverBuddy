@@ -102,7 +102,7 @@ npm run service -- install
 npm run service -- status
 ```
 
-当前登录用户下注册 `local.slo-buddy` LaunchAgent，写入 `~/Library/LaunchAgents/local.slo-buddy.plist`，登录后启动，退出后由系统拉起。依赖该项目目录和当时 Node 的绝对路径，不要安装后直接移动目录。
+当前登录用户下注册 `local.everbuddy` LaunchAgent，写入 `~/Library/LaunchAgents/local.everbuddy.plist`，登录后启动，退出后由系统拉起。依赖该项目目录和当时 Node 的绝对路径，不要安装后直接移动目录。若发现旧 `local.slo-buddy` 服务或配置，安装会停止：先核对它属于哪个实例，停掉对应服务并妥善处理旧配置，确认不会同时消费同一飞书应用后再安装。不会自动删除或覆盖旧服务。
 
 安装时会保存当时的绝对 PATH 项，以便后台找到本机命令；临时 Codex 会话目录和相对路径不会保存。其他临时目录也可能失效，后来安装的新命令可能需要重新安装服务或在配置中指定路径；PATH 并不等同完整交互式 shell 环境。
 
@@ -112,7 +112,7 @@ npm run service -- status
 npm run service -- stop
 ```
 
-重新启动已停止的守护可再次执行 `install`。若要从后台换回前台，先 `stop`，再 `npm start`，不要重复启动。其他操作系统仅提供前台启动方式，进程管理需自行配置。
+重新启动已停止的守护可再次执行 `install`；已有配置必须指向同一项目及 Node，其他配置不会被覆盖。若项目或 Node 路径已变，先核对并手动更新服务配置。若要从后台换回前台，先 `stop`，再 `npm start`，不要重复启动。其他操作系统仅提供前台启动方式，进程管理需自行配置。
 
 ## 6. 检查与排错
 

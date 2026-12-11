@@ -4,9 +4,10 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { root } from '../src/agent.mjs';
 import {backgroundServicePath} from '../src/personal-runtime.mjs';
+import {serviceLabel,legacyServiceLabel,matchesServiceDefinition} from '../src/service-identity.mjs';
 
 if(process.platform!=='darwin')throw new Error('此守护脚本仅支持 macOS；其他系统请使用 npm start 并自行配置进程管理。');
-const label = 'local.slo-buddy';
+const label = serviceLabel;
 const domain = `gui/${process.getuid()}`;
 const plist = path.join(os.homedir(), 'Library/LaunchAgents', `${label}.plist`);
 const action = process.argv[2] || 'status';
@@ -19,9 +20,15 @@ if (action === 'status') {
   const result = run(['bootout', domain, plist]);
   console.log(result.status === 0 ? 'EverBuddy 后台服务已停止。' : '服务未加载或停止失败。');
 } else if (action === 'install') {
-
+  const legacyPlist=path.join(os.homedir(),'Library/LaunchAgents',`${legacyServiceLabel}.plist`);
+  if(fs.existsSync(legacyPlist)||run(['print',`${domain}/${legacyServiceLabel}`]).status===0)throw new Error('检测到旧 Slo-Buddy 后台服务或配置。请先确认所属实例、停止旧服务并处理旧配置后再安装，避免重复消费；本命令不会更改旧服务。');
   const lock = path.join(root, '.private/service.lock');
   if (fs.existsSync(lock)) throw new Error('服务锁已存在。请先确认没有服务运行；若为异常退出的遗留锁，核实后手动清理。');
+  if(fs.existsSync(plist)){
+    const result=spawnSync('/usr/bin/plutil',['-convert','json','-o','-',plist],{encoding:'utf8'});let definition;try{if(result.status!==0)throw Error();definition=JSON.parse(result.stdout)}catch{throw new Error('已有 EverBuddy 服务配置不可读取；请先核实，不会覆盖。')}
+    if(!matchesServiceDefinition(definition,{root,node:process.execPath}))throw new Error('已有 EverBuddy 服务指向其他安装或 Node；请先核实，不会覆盖。');
+    const started=run(['bootstrap',domain,plist]);if(started.status!==0)throw new Error('已有服务配置未能启动，请检查服务状态：'+started.stderr);console.log('已使用现有 EverBuddy 后台服务配置启动。');process.exit(0);
+  }
   const xml = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   const logs = path.join(root, 'logs');
   fs.mkdirSync(logs, { recursive: true, mode: 0o700 });
@@ -36,7 +43,7 @@ if (action === 'status') {
 <key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>30</integer>
 <key>StandardOutPath</key><string>${xml(path.join(logs, 'service.log'))}</string>
 <key>StandardErrorPath</key><string>${xml(path.join(logs, 'error.log'))}</string>
-</dict></plist>`, { mode: 0o600 });
+</dict></plist>`, { mode: 0o600, flag:'wx' });
   const result = run(['bootstrap', domain, plist]);
   if (result.status !== 0) throw new Error(result.stderr);
   console.log('EverBuddy 后台服务已加载；登录 Mac 后自动启动。');
