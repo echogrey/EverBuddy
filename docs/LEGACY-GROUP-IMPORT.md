@@ -30,7 +30,7 @@ node scripts/legacy-group-import.mjs preview /absolute/path/to/import-config.jso
 
 旧版单次群提醒若只提及请求中明确指定的成员，可逐群传入 `oneTimeReminderMentions: {"example-group":"explicit"}`；默认 `requester` 会提及提出者。指定的对象须是本轮点名或原生 @ 且本群识别的真人；投递时再次核验授权和成员。未指定对象时不会强制 @ 提出者。
 
-群提醒列表默认仅显示本人创建的提醒。旧版若允许成员查询整个群的提醒，可显式传入 `reminderVisibility: {"example-group":"group"}`；也可选择 `topic` 仅限当前话题或 `own` 仅本人。可见不代表可取消：成员仍只能取消本人在当前会话和话题创建的提醒。导入草案包含旧提醒时，仍需核对其来源、投递状态和群归属。
+群提醒列表默认仅显示本人创建的提醒。旧版若允许成员查询整个群的提醒，可显式传入 `reminderVisibility: {"example-group":"group"}`；也可选择 `topic` 仅限当前话题或 `own` 仅本人。可见不代表可取消：成员仍只能取消本人在当前会话和话题创建的提醒；已配对本人可管理当前会话和话题内已标记归属的迁移提醒，群提醒如有记录所有者须一致。导入草案包含旧提醒时，仍需核对其来源、投递状态和群归属。
 
 如管理员已经核对某群的真实飞书权限，可在 `resourceMappings` 中单独指定该群的 `defaultFolder`（启用文件夹内文档读写时必填）和明确需要的 `documentRead`、`folderDocumentRead`、`documentWrite`、`folderDocumentWrite`、`allowCreateDocuments`、`imageGeneration` 布尔值；默认均关闭。可另设 `documentWriteAccess` 为 `owner`（仅本人）、`admin`（本人及管理员）或 `all`（所有获授权成员）；省略时沿用既有行为。该选项仅约束桥接文档写操作，宿主命令不能由事后审核拦截。图片生成可单独开启，无需填写文档文件夹。填写的目录只加入该群自己的文件夹白名单，不启用所有文档访问；读写子文档分别要求对应的文档与文件夹开关。此输入仅生成离线草案，不检查飞书上的实际访问权或链接分享状态；需要另行使用正确 bot 身份实时核验，且不会给其他群授权。
 
