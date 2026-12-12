@@ -181,6 +181,27 @@ export class Bot {
     this.store.data.chats ??= {}; this.store.data.chats[m.chat_id] = { type: m.chat_type };
     if(m.thread_id){this.store.data.topics??={};this.store.data.topics[m.thread_id]={chatId:m.chat_id,rootMessageId:m.root_id||m.message_id};}
     this.store.save();
+    // Selection can wait on Feishu or Codex. Keep it cancellable until dispatch.
+    const tryReview = async method => {
+      const ctx = {scope:{app:this.appId,type:'private',chat:m.chat_id},owner:true,
+        senderType:'user',senderId:user,sourceId:m.message_id,originalText:text};
+      if (!this.groupReviews.list(ctx).length) return false;
+      const controller = new AbortController();
+      const stillValid = () => !controller.signal.aborted && this.active.get(key) === controller;
+      this.active.set(key,controller);
+      try {
+        const result = await this.groupReviews[method](ctx,{
+          history:this.store.data.history[key]||[],signal:controller.signal,stillValid
+        });
+        if (result) await reply('已按确认发送到原群。');
+        return Boolean(result) || !stillValid();
+      } catch (error) {
+        if (stillValid()) await reply(error.message);
+        return true;
+      } finally {
+        if (this.active.get(key) === controller) this.active.delete(key);
+      }
+    };
     if(owner&&m.chat_type==='p2p'&&!quotaRetry&&!quotaReviewApproved&&m.message_type==='text'&&naturalReviewExecution(text)&&this.groupReviews){const ctx={scope:{app:this.appId,type:'private',chat:m.chat_id},owner:true,senderType:'user',senderId:user,originalText:text};if(this.groupReviews.list(ctx).length){try{const result=await this.groupReviews.approveExecutionNatural(ctx);await reply(result.imageSent&&result.reminderCancelled?'已按确认取消群提醒并发送图片。':result.compositeDone?'已按确认完成组合任务。':result.reminderCancelled?'已按确认取消群提醒。':result.documentCreated?'已按确认创建群文档：'+result.url:result.imageArchived?'已按确认归档群图片。':result.documentImageInserted?'已按确认向群文档插入图片。':'已按确认更新群文档。');}catch(error){await reply(error.message);}return;}}
     if(owner&&m.chat_type==='p2p'&&!quotaRetry&&!quotaReviewApproved&&m.message_type==='text'&&(naturalReviewApproval(text)||naturalReviewOrdinal(text))&&this.groupReviews){
       const ctx={scope:{app:this.appId,type:'private',chat:m.chat_id},owner:true,senderType:'user',senderId:user,originalText:text};
@@ -191,14 +212,13 @@ export class Bot {
       if(this.groupReviews.list(ctx).length){try{const result=await this.groupReviews.approveQuoted(ctx);if(result){await reply('已按确认发送到原群。');return;}}catch(error){await reply(error.message);return;}}
     }
     if(owner&&m.chat_type==='p2p'&&!quotaRetry&&!quotaReviewApproved&&m.message_type==='text'&&/^(?:(?:发给|发送给|发送到|发到).{1,100}|发.{1,100}的(?:吧)?[。！!\s]*)$/.test(text)&&this.groupReviews){
-      const ctx={scope:{app:this.appId,type:'private',chat:m.chat_id},owner:true,senderType:'user',senderId:user,originalText:text};
-      if(this.groupReviews.list(ctx).length){try{const result=await this.groupReviews.approveNamed(ctx);if(result){await reply('已按确认发送到原群。');return;}}catch(error){await reply(error.message);return;}}
+      if(await tryReview('approveNamed'))return;
     }
     if(owner&&m.chat_type==='p2p'&&!quotaRetry&&!quotaReviewApproved&&m.message_type==='text'&&typeof m.parent_id==='string'&&m.parent_id&&/^(?:可以|好的|好|确认|同意|对)[。！!\s]*$/.test(text)&&this.groupReviews){
       const ctx={scope:{app:this.appId,type:'private',chat:m.chat_id},owner:true,senderType:'user',senderId:user,originalText:text,replyTo:m.parent_id};
       if(this.groupReviews.list(ctx).length){try{await this.groupReviews.approveReferenced(ctx);await reply('已按确认发送到原群。');}catch(error){await reply(error.message);}return;}
     }
-    if(owner&&m.chat_type==='p2p'&&!quotaRetry&&!quotaReviewApproved&&m.message_type==='text'&&shortReviewAffirmative(text)&&this.groupReviews?.approveImmediate){const ctx={scope:{app:this.appId,type:'private',chat:m.chat_id},owner:true,senderType:'user',senderId:user,sourceId:m.message_id,originalText:text};if(this.groupReviews.list(ctx).length){try{const result=await this.groupReviews.approveImmediate(ctx);if(result){await reply('已按确认发送到原群。');return;}}catch(error){await reply(error.message);return;}}}
+    if(owner&&m.chat_type==='p2p'&&!quotaRetry&&!quotaReviewApproved&&m.message_type==='text'&&shortReviewAffirmative(text)&&this.groupReviews?.approveImmediate){if(await tryReview('approveImmediate'))return;}
     const approval=owner&&m.chat_type==='p2p'&&text.match(/^确认(?:发送|创建|执行) ([A-F0-9]{16})$/);
     if(approval&&this.groupReviews){try{const result=await this.groupReviews.approve({scope:{app:this.appId,type:'private',chat:m.chat_id},owner:true,senderType:'user',senderId:user,originalText:text},approval[1]);await reply(result?.imageSent&&result?.reminderCancelled?'已按确认取消群提醒并发送图片。':result?.reminderCancelled?'已按确认取消群提醒。':result?.compositeDone?'已按确认完成组合任务。':result?.imageSent&&result?.scheduled?('已按确认发送图片并创建定时任务。'+(result.nextAt?' 下次执行：'+result.nextAt:'')):result?.scheduled?('已按确认创建定时任务。'+(result.nextAt?' 下次执行：'+result.nextAt:'')):result?.imageArchived?'已按确认归档群图片。':result?.documentImageInserted?'已按确认向群文档插入图片。':result?.documentCreated?'已按确认创建群文档：'+result.url:result?.documentUpdated?'已按确认更新群文档。':'已按确认发送到原群。');}catch(error){await reply(error.message);}return;}
     if(owner&&m.chat_type==='p2p'&&!quotaRetry&&!quotaReviewApproved&&m.message_type==='text'&&naturalReviewCancel(text)&&this.groupReviews){const ctx={scope:{app:this.appId,type:'private',chat:m.chat_id},owner:true,senderType:'user',senderId:user,originalText:text};if(this.groupReviews.list(ctx).length){try{this.groupReviews.cancelNatural(ctx);await reply('已取消这份待审核内容。');}catch(error){await reply(error.message);}return;}}
@@ -206,7 +226,7 @@ export class Bot {
     if(cancelReview&&this.groupReviews){try{this.groupReviews.cancel({scope:{app:this.appId,type:'private',chat:m.chat_id},owner:true,senderType:'user',senderId:user,originalText:text},cancelReview[1]);await reply('已取消这份待审核群消息。');}catch(error){await reply(error.message);}return;}
     const acknowledgeReview=owner&&m.chat_type==='p2p'&&text.match(/^已核对 ([A-F0-9]{16})$/);
     if(acknowledgeReview&&this.groupReviews){try{this.groupReviews.acknowledgeUncertain({scope:{app:this.appId,type:'private',chat:m.chat_id},owner:true,senderType:'user',senderId:user,originalText:text},acknowledgeReview[1]);await reply('已记录你核对过该项；不会自动重发或重建。');}catch(error){await reply(error.message);}return;}
-    if(owner&&m.chat_type==='p2p'&&!quotaRetry&&!quotaReviewApproved&&m.message_type==='text'&&mayClassifyReview(text)&&this.groupReviews?.approveClassified){const ctx={scope:{app:this.appId,type:'private',chat:m.chat_id},owner:true,senderType:'user',senderId:user,originalText:text};if(this.groupReviews.list(ctx).length){try{const result=await this.groupReviews.approveClassified(ctx,{history:this.store.data.history[key]||[]});if(result){await reply('已按确认发送到原群。');return;}}catch(error){await reply(error.message);return;}}}
+    if(owner&&m.chat_type==='p2p'&&!quotaRetry&&!quotaReviewApproved&&m.message_type==='text'&&mayClassifyReview(text)&&this.groupReviews?.approveClassified){if(await tryReview('approveClassified'))return;}
     const media = ['image', 'file', 'post', 'sticker', 'emotion'].includes(m.message_type) && this.prepareMedia;
     if (!media && (m.message_type !== 'text' || !text)) { await reply('暂不支持这类消息。可以发送文字、图片或图文消息；群内请 @智能体。'); return; }
     if (text.length > 20000) { await reply('这条消息太长，请拆成几条发送。'); return; }

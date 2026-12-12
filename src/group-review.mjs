@@ -313,12 +313,12 @@ export function createGroupReviewQueue({store,app,privateChatFor,authorizeGroup,
    if(!await verify()||!await verify())return null;if(!stillValid()||!privateOwner(ctx)||JSON.stringify(current().map(d=>[d.id,d.status,d.fingerprint]))!==snapshot)throw Error('审核内容或授权已变化');validateDraft(draft);
    return this.approve({...ctx,originalText:'确认发送 '+draft.id},draft.id);
   },
-  async approveClassified(ctx,{history=[],stillValid=()=>true}={}){
+  async approveClassified(ctx,{history=[],stillValid=()=>true,signal}={}){
    if(!privateOwner(ctx)||ctx.scheduled||typeof classifyReview!=='function')return null;
    const current=()=>Object.values(reviews()).filter(d=>d.app===app&&d.owner===ctx.senderId&&d.privateChat===ctx.scope.chat&&d.status==='pending'&&now()-d.createdAt<=86400000).sort((a,b)=>b.createdAt-a.createdAt);
    const initial=current();if(!initial.some(d=>!d.kind))return null;for(const d of initial)validateDraft(d);
    const candidates=await Promise.all(initial.map(async d=>({id:d.id,group:String(await groupLabelFor(d.group)||d.group).slice(0,100),kind:d.kind||'text',content:d.kind?'':d.content})));if(!stillValid()||!privateOwner(ctx))throw Error('本人授权已变化');
-   const selected=await decideReviewSelection({text:ctx.originalText,history,drafts:candidates,classify:prompt=>classifyReview(prompt,ctx)});if(!selected||initial.find(d=>d.id===selected)?.kind)return null;
+   const selected=await decideReviewSelection({text:ctx.originalText,history,drafts:candidates,classify:prompt=>classifyReview(prompt,ctx,signal)});if(!stillValid())return null;if(!selected||initial.find(d=>d.id===selected)?.kind)return null;
    const latest=current(),labels=await Promise.all(latest.map(async d=>String(await groupLabelFor(d.group)||d.group).slice(0,100)));if(!stillValid()||!privateOwner(ctx)||JSON.stringify(initial.map(d=>[d.id,d.fingerprint]))!==JSON.stringify(current().map(d=>[d.id,d.fingerprint]))||JSON.stringify(labels)!==JSON.stringify(candidates.map(d=>d.group)))throw Error('审核内容、群名或授权已变化，请重新确认');for(const d of current())validateDraft(d);
    return this.approve({...ctx,originalText:'确认发送 '+selected},selected);
   },
@@ -328,16 +328,16 @@ export function createGroupReviewQueue({store,app,privateChatFor,authorizeGroup,
    if(matches.length===0)return null;if(matches.length!==1)throw Error('引用内容不能唯一确定待审核稿，请使用审核编号');
    return this.approve({...ctx,originalText:'确认发送 '+matches[0].id},matches[0].id);
   },
-  async approveNamed(ctx){
+  async approveNamed(ctx,{stillValid=()=>true}={}){
    if(!privateOwner(ctx))throw Error('仅本人私聊可确认审核');
    const text=String(ctx.originalText||'').trim().replace(/[。！!\s]+$/,'');
    const pending=()=>Object.values(reviews()).filter(d=>d.app===app&&d.owner===ctx.senderId&&d.privateChat===ctx.scope.chat&&d.status==='pending'&&now()-d.createdAt<=86400000);
    const initial=pending(),groups=[...new Set([...(store.data.groups||[]),...initial.map(d=>d.group)])],names=await Promise.all(groups.map(async group=>({group,name:String(await groupLabelFor(group)||'').trim()})));
-   if(!privateOwner(ctx)||JSON.stringify(pending().map(d=>d.id).sort())!==JSON.stringify(initial.map(d=>d.id).sort()))throw Error('审核内容或授权已变化，请重新确认');
+   if(!stillValid()||!privateOwner(ctx)||JSON.stringify(pending().map(d=>d.id).sort())!==JSON.stringify(initial.map(d=>d.id).sort()))throw Error('审核内容或授权已变化，请重新确认');
    const matches=names.filter(({name})=>name&&['发给'+name,'发送给'+name,'发送到'+name,'发到'+name,'发'+name+'的'].some(v=>text===v||text===v+'吧'));
    if(matches.length===0)return null;if(matches.length!==1)throw Error('目标群名称不明确，请使用审核编号');
    const selected=initial.filter(d=>d.group===matches[0].group);if(selected.length===0)return null;if(selected.length!==1||selected[0].kind&&selected[0].kind!=='image')throw Error('该群审核内容不唯一或包含定时任务，请使用审核编号');
-   const latest=await Promise.all(groups.map(async group=>({group,name:String(await groupLabelFor(group)||'').trim()})));if(JSON.stringify(latest)!==JSON.stringify(names)||!privateOwner(ctx)||JSON.stringify(pending().map(d=>d.id).sort())!==JSON.stringify(initial.map(d=>d.id).sort()))throw Error('群名称、审核稿或授权已变化，请重新确认');
+   const latest=await Promise.all(groups.map(async group=>({group,name:String(await groupLabelFor(group)||'').trim()})));if(!stillValid()||JSON.stringify(latest)!==JSON.stringify(names)||!privateOwner(ctx)||JSON.stringify(pending().map(d=>d.id).sort())!==JSON.stringify(initial.map(d=>d.id).sort()))throw Error('群名称、审核稿或授权已变化，请重新确认');
    return this.approve({...ctx,originalText:'确认发送 '+selected[0].id},selected[0].id);
   },
   async approveReferenced(ctx){

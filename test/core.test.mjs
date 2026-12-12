@@ -290,3 +290,38 @@ test('revoking group access while resolving unknown mention prevents model execu
  let called=false;const {bot,store}=fixture(t,async()=>{called=true;return 'done'});store.data.users=['owner'];store.data.groups=['group'];bot.botOpenId='ou_self';bot.resolveUnknownGroupMentions=async()=>{store.data.groups=[];return [{id:'ou_newuser',name:'Alice',type:'user'}]};bot.accept(event('@_user_1 请 @_user_2 看看',{chat_type:'group',chat_id:'group',mentions:[{key:'@_user_1',id:{open_id:'ou_self'}},{key:'@_user_2',id:{open_id:'ou_newuser'}}]}));await drain(bot);assert.equal(called,false);assert.equal(store.data.mentionDirectory?.group?.ou_newuser,undefined);
 });
 test('removing the bot mention does not corrupt a longer numbered mention',async t=>{let received,modelText;const {bot,store}=fixture(t,async(text,options)=>{modelText=text;received=options;return 'done'});store.data.users=['owner'];store.data.groups=['group'];bot.botOpenId='ou_self';bot.groupMentionTargets=()=>[{id:'ou_friend',name:'Alice',type:'user'}];bot.accept(event('@_user_1 请 @_user_10 看看',{chat_type:'group',chat_id:'group',mentions:[{key:'@_user_1',id:{open_id:'ou_self'}},{key:'@_user_10',id:{open_id:'ou_friend'}}]}));await drain(bot);assert.match(modelText,/@_user_10/);assert.deepEqual(received.explicitMentionIds,['ou_friend']);});
+
+for (const [stage, message] of [['classifier','好的就发吧'], ['label','发给测试群'], ['adjacent','好']]) {
+  test('stop while waiting for private review '+stage+' leaves the draft pending', {timeout:3000}, async t=>{
+    const {createGroupReviewQueue}=await import('../src/group-review.mjs');
+    let normal=0, deliveries=0, waiting=false, selected, modelSignal;
+    const {bot,store,sent}=fixture(t,async()=>{normal++;return 'unexpected'});
+    store.data.users=['owner']; store.data.groups=['group']; bot.appId='main';
+    const entered=Promise.withResolvers(), resume=Promise.withResolvers();
+    async function waitForCheck(which) {
+      if (waiting && stage===which) { entered.resolve(); await resume.promise; }
+    }
+    bot.groupReviews=createGroupReviewQueue({
+      store,app:'main',privateChatFor:()=> 'chat',authorizeGroup:()=>true,
+      groupLabelFor:async()=>{await waitForCheck('label');return '测试群'},
+      immediateReviewReply:async()=>{await waitForCheck('adjacent');return true},
+      classifyReview:async(_prompt,_ctx,signal)=>{
+        modelSignal=signal;await waitForCheck('classifier');return {decision:'approve',selectedId:selected};
+      },
+      sendPrivate:async()=>({message_id:'preview',deliveryVerified:true}),
+      sendGroup:async()=>{deliveries++;return {message_id:'sent',deliveryVerified:true}}
+    });
+    const draft=await bot.groupReviews.prepare({scope:{app:'main',type:'group',chat:'group'},
+      senderId:'owner',senderType:'user',owner:true,sourceId:'source'},{content:'pending'});
+    selected=draft.id;waiting=true;
+    bot.accept(event(message)); await entered.promise;
+    await bot.handle(event('/new'));
+    bot.accept(event('/stop'));resume.resolve();await drain(bot);
+    assert.ok(sent.some(x=>x[1].includes('请先 /stop')));
+    assert.ok(sent.some(x=>x[1].includes('已请求停止')));
+    if(stage==='classifier')assert.equal(modelSignal?.aborted,true);
+    assert.equal(normal,0);assert.equal(deliveries,0);
+    assert.equal(store.data.groupReviews[selected].status,'pending');
+    assert.equal(bot.active.size,0);
+  });
+}
