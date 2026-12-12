@@ -52,10 +52,11 @@ export class Store {
 }
 
 export class Bot {
-  constructor({ store, agent, send, sendNativeMention=null, groupMentionTargets=null, prepareMedia, onFinalResponse = async () => {}, addThinking = async () => null, removeThinking = async () => {}, resolveSender = async () => null, onConversation = () => {}, onOwnerMessage = () => {}, freshHumanRequest = async () => null, onObserved = () => {}, shouldReply = () => false, prepareContext = async () => ({text:"",images:[]}), privateDaySettings = () => null, loadPrivateDay = async () => '', historyLimit = () => 40, botMessages = () => defaultBotMessages, groupAccess = () => 'member', botOpenId = '', allowedUsers = [], timeoutMs = 600000, log = () => {} }) {
+  constructor({ store, agent, send, sendNativeMention=null, groupMentionTargets=null, resolveUnknownGroupMentions=null, prepareMedia, onFinalResponse = async () => {}, addThinking = async () => null, removeThinking = async () => {}, resolveSender = async () => null, onConversation = () => {}, onOwnerMessage = () => {}, freshHumanRequest = async () => null, onObserved = () => {}, shouldReply = () => false, prepareContext = async () => ({text:"",images:[]}), privateDaySettings = () => null, loadPrivateDay = async () => '', historyLimit = () => 40, botMessages = () => defaultBotMessages, groupAccess = () => 'member', botOpenId = '', allowedUsers = [], timeoutMs = 600000, log = () => {} }) {
     Object.assign(this, { store, agent, send, sendNativeMention, prepareMedia, addThinking, removeThinking, resolveSender, prepareContext, privateDaySettings, loadPrivateDay, onConversation, onOwnerMessage, freshHumanRequest, onObserved, shouldReply, historyLimit, botMessages, groupAccess, botOpenId, allowedUsers, timeoutMs, log });
     this.onFinalResponse=onFinalResponse;
     this.groupMentionTargets=groupMentionTargets||((chatId)=>mentionTargets(this.store.data,chatId));
+    this.resolveUnknownGroupMentions=resolveUnknownGroupMentions;
     this.active = new Map();
     this.pending = new Set();
     this.queues = new Map();
@@ -274,7 +275,9 @@ export class Bot {
       try { if (!isBot) name ||= await this.resolveSender(user, m.chat_id, m.chat_type); }
       catch (error) { this.log('sender_lookup_failed', { error: error.message }); }
       const senderInfo = { id: user, name: name || (isBot ? '其他智能体' : '未获取姓名的成员'), type: isBot ? 'bot' : 'user', owner, ...(role?{groupRole:role}:{}) };
-      const incomingMentions=m.chat_type==='group'&&!isBot?resolveIncomingMentions({text:currentMessageText,mentions:m.mentions||[],targets:this.groupMentionTargets(m.chat_id),botOpenId:this.botOpenId}):[];
+      let knownMentions=m.chat_type==='group'&&!isBot?this.groupMentionTargets(m.chat_id):[];
+      if(m.chat_type==='group'&&!isBot&&this.resolveUnknownGroupMentions){const knownIds=new Set(knownMentions.map(x=>x.id)),unknown=[...new Set((m.mentions||[]).filter(x=>x?.id?.open_id!==this.botOpenId&&/^ou_[A-Za-z0-9]+$/.test(x?.id?.open_id||'')&&typeof x.key==='string'&&currentMessageText.includes(x.key)&&!knownIds.has(x.id.open_id)&&(x.mentioned_type===undefined||x.mentioned_type==='user')).map(x=>x.id.open_id))].slice(0,10);if(unknown.length){try{const resolved=await this.resolveUnknownGroupMentions(m.chat_id,unknown,()=>{try{checkDeliveryAccess();return !controller.signal.aborted}catch{return false}});checkDeliveryAccess();controller.signal.throwIfAborted();const latest=this.groupMentionTargets(m.chat_id),ids=new Set(latest.map(x=>x.id));this.store.data.mentionDirectory??={};const directory=this.store.data.mentionDirectory[m.chat_id]??={};for(const target of resolved)if(unknown.includes(target.id)&&target.type==='user'&&!ids.has(target.id))directory[target.id]=target;this.store.save();knownMentions=this.groupMentionTargets(m.chat_id)}catch(error){checkDeliveryAccess();controller.signal.throwIfAborted();this.log('mention_resolution_failed',{chatId:m.chat_id});}}}
+      const incomingMentions=m.chat_type==='group'&&!isBot?resolveIncomingMentions({text:currentMessageText,mentions:m.mentions||[],targets:knownMentions,botOpenId:this.botOpenId}):[];
       const history = this.store.data.history[key] || [];const promptHistory=context.groupHistoryLoaded?[]:history;
       checkDeliveryAccess();
       inferenceStarted=true;

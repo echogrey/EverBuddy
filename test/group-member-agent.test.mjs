@@ -2,14 +2,14 @@ import test from 'node:test';import assert from 'node:assert/strict';import fs f
 import {createGroupMemberAgent} from '../src/group-member-agent.mjs';
 import {incomingScope} from '../src/incoming-scope.mjs';
 const config=()=>{const c=JSON.parse(fs.readFileSync(new URL('../config/buddy.example.json',import.meta.url)));c.groupAccess=[{app:'main',chat:'group',membersMode:'allowlist',admins:[],members:['member'],bots:[],skills:['weather'],background:'group background',preferences:'group preference'}];return c};
-const options=()=>({chatType:'group',chatId:'group',sender:{id:'member',type:'user'},history:[{text:'group history'}],longMemory:'group memory'});
+const options=()=>({chatType:'group',chatId:'group',sender:{id:'member',type:'user'},history:[{text:'group history'}],longMemory:'group memory',explicitMentionRefs:[{key:'@_user_2',name:'Alice',type:'user',id:'ou_not_exposed'}]});
 test('member agent brokers only authorized tools and group context',async()=>{
  const c=config(),requests=[],calls=[],retryFlags=[];c.groupAccess[0].timezone='Europe/London';let closed=false;
  const broker={connect:async()=>{},list:async()=>[{name:'get_weather',description:'weather',inputSchema:{}},{name:'read_local_file',inputSchema:{}},{name:'browser_action',inputSchema:{}}],call:async(name,args)=>{calls.push({name,args});return {content:[{type:'text',text:'sunny'}]}},close:async()=>{closed=true}};
  const container={run:async({prompt,allowFormatRetry})=>{retryFlags.push(allowFormatRetry);requests.push(JSON.parse(prompt));return requests.length===1?{answer:'',tool:'get_weather',arguments_json:'{"city":"Shanghai"}'}:{answer:'sunny',tool:'',arguments_json:'{}'}}};
  const agent=createGroupMemberAgent({getSettings:()=>c,makeBroker:()=>broker,makeContainer:()=>container});
  assert.equal(await agent.run('weather?',options()),'sunny');assert.deepEqual(calls,[{name:'get_weather',args:{city:'Shanghai'}}]);
- assert.deepEqual(requests[0].tools.map(t=>t.name),['get_weather']);assert.match(requests[0].toolProtocol,/arguments_json/);assert.match(requests[0].toolProtocol,/下一轮 steps/);assert.equal(requests[0].groupBackground,'group background');assert.equal(requests[0].timezone,'Europe/London');assert.equal(requests[0].longTermMemory,'group memory');assert.equal(requests[1].steps.length,1);assert.deepEqual(retryFlags,[true,false]);assert.ok(closed);
+ assert.deepEqual(requests[0].tools.map(t=>t.name),['get_weather']);assert.match(requests[0].toolProtocol,/arguments_json/);assert.match(requests[0].toolProtocol,/下一轮 steps/);assert.equal(requests[0].groupBackground,'group background');assert.equal(requests[0].timezone,'Europe/London');assert.equal(requests[0].longTermMemory,'group memory');assert.deepEqual(requests[0].groupMentionRefs,[{key:'@_user_2',name:'Alice',type:'user'}]);assert.doesNotMatch(JSON.stringify(requests[0].groupMentionRefs),/ou_not_exposed/);assert.equal(requests[1].steps.length,1);assert.deepEqual(retryFlags,[true,false]);assert.ok(closed);
 });
 test('member revocation prevents a proposed tool and closes broker',async()=>{
  const c=config();let called=false,closed=false;
