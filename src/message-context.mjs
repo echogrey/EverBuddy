@@ -3,7 +3,7 @@ import {findHistoryImage,asksForImage} from './history-images.mjs';
 import {readReactions} from './reaction-context.mjs';
 function quotedCardText(raw){let card;try{card=JSON.parse(raw)}catch{throw Error('引用卡片正文无法读取')}if(!card||typeof card!=='object'||Array.isArray(card))throw Error('引用卡片正文无法读取');const parts=[];if(typeof card.title==='string'&&card.title.trim())parts.push('标题：'+card.title.trim());if(Array.isArray(card.elements))for(const row of card.elements){if(!Array.isArray(row))continue;const text=row.map(item=>item&&typeof item==='object'&&['text','a'].includes(item.tag)&&typeof item.text==='string'?item.text:'').join('').trim();if(text)parts.push(text)}if(!parts.length)throw Error('引用卡片正文无法读取');return '以下是飞书接口实际返回的卡片文字，可能不完整，选项、图片、链接及更新状态可能未返回；不能推测缺失内容：\n'+parts.join('\n');}
 // Hydrate references and historical pictures only within the authorized chat/topic.
-export async function prepareMessageContext({api,store,message,sender,signal,timeZone='Asia/Shanghai',now=Date.now()}) {
+export async function prepareMessageContext({api,store,message,sender,knownPeople=[],signal,timeZone='Asia/Shanghai',now=Date.now()}) {
  const sections=[],images=[];let quotedText;const conversation=await loadConversationContext({api,message,signal,timeZone,now});if(conversation)sections.push(conversation);const groupHistoryLoaded=/^(?:当前群|当前话题)(?:今天的公开消息|今天没有取到更早消息)/.test(conversation);const reference=message.parent_id||message.root_id;
  if(reference){
   try{
@@ -38,6 +38,6 @@ export async function prepareMessageContext({api,store,message,sender,signal,tim
    }
   }
  }
- const reactions=await readReactions({api,store,message,signal,now});if(reactions)sections.push(reactions);
+ const reactions=await readReactions({api,store,message,knownPeople,signal,now});if(reactions)sections.push(reactions);
  return {text:sections.join('\n\n'),images,quotedText,groupHistoryLoaded};
 }
