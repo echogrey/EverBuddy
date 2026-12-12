@@ -5,7 +5,7 @@ test('host mode needs explicit group setting, paired human and dedicated existin
 test('host commands route the answer to review and host permission revocation stops completion',async t=>{
  const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'owner-host-run-')));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const dir=path.join(root,'runtime'),workspace=path.join(root,'workspace');fs.mkdirSync(dir);fs.mkdirSync(workspace);
- const c=settings();c.timezone='Asia/Singapore';c.privateRuntime.timeZoneHistory=[{start:'2026-11-07T22:55:20Z',end:'2026-11-21T09:20:00Z',timezone:'America/Los_Angeles'}];c.groupAccess=[{app:'test',chat:'group',membersMode:'owner',admins:[],members:[],bots:[],ownerRuntimeEnabled:true,ownerRuntimeDirectory:dir,workspaceDirectory:workspace}];
+ const c=settings();c.timezone='Asia/Singapore';c.privateRuntime.timeZoneHistory=[{start:'2026-11-07T22:55:20Z',end:'2026-11-21T09:20:00Z',timezone:'America/Los_Angeles'}];c.groupAccess=[{app:'test',chat:'group',membersMode:'owner',admins:[],members:[],bots:[],ownerRuntimeEnabled:true,ownerRuntimeDirectory:dir,workspaceDirectory:workspace,mentionTargets:[{id:'ou_alice1',name:'Alice',aliases:['阿丽'],type:'user'}]}];
  let options,opts,prompt,revoke=false,waiting=false,safeTool=false;
  const makeCodex=o=>{
   options=o;
@@ -22,7 +22,7 @@ test('host commands route the answer to review and host permission revocation st
   }};
  };
  const agent=createAgent('test','token',{loadSettings:()=>c,syncAuth:()=>{},makeCodex});const input={chatType:'group',chatId:'group',sender:owner};
- const r=await agent.run('task',{...input,threadId:'previous-private-thread',messageCreatedAt:Date.parse('2026-11-07T23:10:00Z')});assert.equal(prompt.ownerMessageTime,'2026-11-07T23:10:00.000Z');assert.equal(prompt.ownerMessageTimeZone,'America/Los_Angeles');assert.equal(prompt.timezone,'Asia/Singapore');assert.match(prompt.ownerTimeRules,/群时区/);assert.equal(r.ownerHostReview,true);assert.equal(r.text,'result');assert.equal(opts.workingDirectory,dir);assert.equal(opts.sandboxMode,'danger-full-access');assert.equal(options.config.mcp_servers.buddy.env.BUDDY_OWNER_HOST,'true');
+ const r=await agent.run('task',{...input,threadId:'previous-private-thread',messageCreatedAt:Date.parse('2026-11-07T23:10:00Z')});assert.equal(prompt.ownerMessageTime,'2026-11-07T23:10:00.000Z');assert.equal(prompt.ownerMessageTimeZone,'America/Los_Angeles');assert.equal(prompt.timezone,'Asia/Singapore');assert.match(prompt.ownerTimeRules,/群时区/);assert.deepEqual(prompt.groupMentionNames,[{name:'Alice',aliases:['阿丽']}]);assert.match(prompt.groupMentionRules,/\[\[mention:/);assert.doesNotMatch(JSON.stringify(prompt.groupMentionNames),/ou_alice1/);assert.equal(r.ownerHostReview,true);assert.equal(r.text,'result');assert.equal(opts.workingDirectory,dir);assert.equal(opts.sandboxMode,'danger-full-access');assert.equal(options.config.mcp_servers.buddy.env.BUDDY_OWNER_HOST,'true');
  assert.equal((await agent.run('again',{...input,threadId:'previous-private-thread'})).ownerHostReview,true);
  waiting=true;assert.equal((await agent.run('private waiting',input)).ownerHostReview,true);waiting=false;safeTool=true;assert.equal(await agent.run('weather',input),'result');safeTool=false;
  revoke=true;await assert.rejects(agent.run('task',input),/授权已变化/);

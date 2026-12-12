@@ -50,8 +50,8 @@ export class Store {
 }
 
 export class Bot {
-  constructor({ store, agent, send, prepareMedia, onFinalResponse = async () => {}, addThinking = async () => null, removeThinking = async () => {}, resolveSender = async () => null, onConversation = () => {}, onOwnerMessage = () => {}, freshHumanRequest = async () => null, onObserved = () => {}, shouldReply = () => false, prepareContext = async () => ({text:"",images:[]}), privateDaySettings = () => null, loadPrivateDay = async () => '', historyLimit = () => 40, botMessages = () => defaultBotMessages, groupAccess = () => 'member', botOpenId = '', allowedUsers = [], timeoutMs = 600000, log = () => {} }) {
-    Object.assign(this, { store, agent, send, prepareMedia, addThinking, removeThinking, resolveSender, prepareContext, privateDaySettings, loadPrivateDay, onConversation, onOwnerMessage, freshHumanRequest, onObserved, shouldReply, historyLimit, botMessages, groupAccess, botOpenId, allowedUsers, timeoutMs, log });
+  constructor({ store, agent, send, sendNativeMention=null, prepareMedia, onFinalResponse = async () => {}, addThinking = async () => null, removeThinking = async () => {}, resolveSender = async () => null, onConversation = () => {}, onOwnerMessage = () => {}, freshHumanRequest = async () => null, onObserved = () => {}, shouldReply = () => false, prepareContext = async () => ({text:"",images:[]}), privateDaySettings = () => null, loadPrivateDay = async () => '', historyLimit = () => 40, botMessages = () => defaultBotMessages, groupAccess = () => 'member', botOpenId = '', allowedUsers = [], timeoutMs = 600000, log = () => {} }) {
+    Object.assign(this, { store, agent, send, sendNativeMention, prepareMedia, addThinking, removeThinking, resolveSender, prepareContext, privateDaySettings, loadPrivateDay, onConversation, onOwnerMessage, freshHumanRequest, onObserved, shouldReply, historyLimit, botMessages, groupAccess, botOpenId, allowedUsers, timeoutMs, log });
     this.onFinalResponse=onFinalResponse;
     this.active = new Map();
     this.pending = new Set();
@@ -298,11 +298,11 @@ export class Bot {
       this.store.save();
       if (!result?.silent) {
         const finalText=String((result?.text??result)||'执行完成，本次没有文字回复。');
-        let index=0;for(const part of splitText(isBot?finalText.replace(/<at\b[^>]*>[\s\S]*?<\/at>/gi,''):finalText)) {
+        let index=0;const native=result?.nativeMentions;if(native&&(!owner||isBot||m.chat_type!=='group'||typeof this.sendNativeMention!=='function'||!Array.isArray(native)||!native.length||!result.nativeOwnerDirectory))throw Error('群提及请求无效');for(const part of splitText(isBot?finalText.replace(/<at\b[^>]*>[\s\S]*?<\/at>/gi,''):finalText,native?3500:6000)) {
           controller.signal.throwIfAborted();checkDeliveryAccess();
-          const uuid=crypto.createHash('sha256').update(`${m.message_id}:final:${index++}:${part}`).digest('hex').slice(0,32);
-          const receipt=await this.send(m.chat_id,isBot&&result?.mentionBot===true?'<at user_id="'+user+'"></at> '+part:part,uuid,m.thread_id?{replyToMessageId:m.message_id,topicId:m.thread_id}:{});
-          job.deliveries.push({messageId:receipt?.message_id||null,verified:receipt?.deliveryVerified===true});this.store.save();
+          const uuid=crypto.createHash('sha256').update(`${m.message_id}:final:${index}:${part}`).digest('hex').slice(0,32);
+          const receipt=native&&index===0?await this.sendNativeMention(m.chat_id,part,native,m.thread_id||'',()=>{try{checkDeliveryAccess();return !controller.signal.aborted}catch{return false}},user,result.nativeOwnerDirectory):await this.send(m.chat_id,isBot&&result?.mentionBot===true?'<at user_id="'+user+'"></at> '+part:part,uuid,m.thread_id?{replyToMessageId:m.message_id,topicId:m.thread_id}:{});index++;
+          job.deliveries.push({messageId:receipt?.message_id||null,verified:receipt?.deliveryVerified===true});this.store.save();if(native&&index===1&&receipt?.deliveryVerified!==true)throw Error('原生提及回执未验证，请先核对，勿重复发送');
         }
       }
       controller.signal.throwIfAborted();
