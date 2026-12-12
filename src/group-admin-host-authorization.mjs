@@ -8,9 +8,9 @@ export function authorizeDelegatedGroupHost(d,{config,store,appId,privateChatFor
  try{
   if(!d?.delegation||!config.apps.some(x=>x.id===appId&&x.enabled)||!store.groups?.includes(d.group)||!store.users?.includes(d.owner)||typeof d.privateChat!=='string'||!d.privateChat||privateChatFor(d.owner)!==d.privateChat||d.owner!==d.delegation.reviewer||(d.topic&&store.topics?.[d.topic]?.chatId!==d.group))return false;
   const current=groupAdminRuntime(config,{appId,chatId:d.group,chatType:'group',sender:{id:d.delegation.requester,type:'user',owner:false}});
-  if(d.kind==='reminder_cancel'||d.kind==='composite'&&d.composite?.cancelReminder)authorizeTool(config,{appId,chatId:d.group,chatType:'group',senderId:d.delegation.requester,senderType:'user',owner:false,scheduled:false},'cancel_reminder');
+  if(['reminder_cancel','image_cancel'].includes(d.kind)||d.kind==='composite'&&d.composite?.cancelReminder)authorizeTool(config,{appId,chatId:d.group,chatType:'group',senderId:d.delegation.requester,senderType:'user',owner:false,scheduled:false},'cancel_reminder');
   if(['schedule','image_schedule'].includes(d.kind))authorizeTool(config,{appId,chatId:d.group,chatType:'group',senderId:d.delegation.requester,senderType:'user',owner:false,scheduled:false},'create_scheduled_task');
-  if(['image','image_schedule'].includes(d.kind))authorizeTool(config,{appId,chatId:d.group,chatType:'group',senderId:d.delegation.requester,senderType:'user',owner:false,scheduled:false},'generate_and_send_image');
+  if(['image','image_schedule','image_cancel'].includes(d.kind))authorizeTool(config,{appId,chatId:d.group,chatType:'group',senderId:d.delegation.requester,senderType:'user',owner:false,scheduled:false},'generate_and_send_image');
   if(d.kind==='card')authorizeTool(config,{appId,chatId:d.group,chatType:'group',senderId:d.delegation.requester,senderType:'user',owner:false,scheduled:false},'send_interactive_card');
   if(d.kind==='document')authorizeTool(config,{appId,chatId:d.group,chatType:'group',senderId:d.delegation.requester,senderType:'user',owner:false,scheduled:false},'append_document');
   return JSON.stringify(current)===JSON.stringify(d.delegation);
