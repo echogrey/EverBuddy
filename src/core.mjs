@@ -10,6 +10,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {admitBot,defaultBotMessages} from './bot-access.mjs';
 import {localDate} from './private-day-history.mjs';
+import {mentionTargets} from './mentions.mjs';
+import {resolveIncomingMentions} from './incoming-mentions.mjs';
 
 export function splitText(text, limit = 6000) {
   const parts = [];
@@ -50,9 +52,10 @@ export class Store {
 }
 
 export class Bot {
-  constructor({ store, agent, send, sendNativeMention=null, prepareMedia, onFinalResponse = async () => {}, addThinking = async () => null, removeThinking = async () => {}, resolveSender = async () => null, onConversation = () => {}, onOwnerMessage = () => {}, freshHumanRequest = async () => null, onObserved = () => {}, shouldReply = () => false, prepareContext = async () => ({text:"",images:[]}), privateDaySettings = () => null, loadPrivateDay = async () => '', historyLimit = () => 40, botMessages = () => defaultBotMessages, groupAccess = () => 'member', botOpenId = '', allowedUsers = [], timeoutMs = 600000, log = () => {} }) {
+  constructor({ store, agent, send, sendNativeMention=null, groupMentionTargets=null, prepareMedia, onFinalResponse = async () => {}, addThinking = async () => null, removeThinking = async () => {}, resolveSender = async () => null, onConversation = () => {}, onOwnerMessage = () => {}, freshHumanRequest = async () => null, onObserved = () => {}, shouldReply = () => false, prepareContext = async () => ({text:"",images:[]}), privateDaySettings = () => null, loadPrivateDay = async () => '', historyLimit = () => 40, botMessages = () => defaultBotMessages, groupAccess = () => 'member', botOpenId = '', allowedUsers = [], timeoutMs = 600000, log = () => {} }) {
     Object.assign(this, { store, agent, send, sendNativeMention, prepareMedia, addThinking, removeThinking, resolveSender, prepareContext, privateDaySettings, loadPrivateDay, onConversation, onOwnerMessage, freshHumanRequest, onObserved, shouldReply, historyLimit, botMessages, groupAccess, botOpenId, allowedUsers, timeoutMs, log });
     this.onFinalResponse=onFinalResponse;
+    this.groupMentionTargets=groupMentionTargets||((chatId)=>mentionTargets(this.store.data,chatId));
     this.active = new Map();
     this.pending = new Set();
     this.queues = new Map();
@@ -271,6 +274,7 @@ export class Bot {
       try { if (!isBot) name ||= await this.resolveSender(user, m.chat_id, m.chat_type); }
       catch (error) { this.log('sender_lookup_failed', { error: error.message }); }
       const senderInfo = { id: user, name: name || (isBot ? '其他智能体' : '未获取姓名的成员'), type: isBot ? 'bot' : 'user', owner, ...(role?{groupRole:role}:{}) };
+      const incomingMentions=m.chat_type==='group'&&!isBot?resolveIncomingMentions({text:currentMessageText,mentions:m.mentions||[],targets:this.groupMentionTargets(m.chat_id),botOpenId:this.botOpenId}):[];
       const history = this.store.data.history[key] || [];const promptHistory=context.groupHistoryLoaded?[]:history;
       checkDeliveryAccess();
       inferenceStarted=true;
@@ -278,7 +282,7 @@ export class Bot {
         originalText:text,memoryQuery:historyText,
         taskContext:(this.store.data.taskRecords[key]||[]).filter(r=>r.id!==job.id).slice(-3).map(formatTask),
         sender: senderInfo, chatType: m.chat_type, history: promptHistory.slice(-this.historyLimit()),quotedText:context.quotedText,
-        messageId:m.message_id,explicitMentionIds:(m.mentions||[]).filter(x=>x.mentioned_type==='user'&&x.id?.open_id!==this.botOpenId).map(x=>x.id?.open_id).filter(Boolean),messageCreatedAt:Number(m.create_time)||Date.now(),chatId: m.chat_id, topicId:m.thread_id||'',replyToMessageId:m.thread_id?m.message_id:'', images: prepared.images,
+        messageId:m.message_id,explicitMentionIds:incomingMentions.filter(x=>x.type==='user').map(x=>x.id),explicitMentionTargetIds:incomingMentions.map(x=>x.id),explicitMentionRefs:incomingMentions.map(({key,name,type})=>({key,name,type})),messageCreatedAt:Number(m.create_time)||Date.now(),chatId: m.chat_id, topicId:m.thread_id||'',replyToMessageId:m.thread_id?m.message_id:'', images: prepared.images,
         threadId: restoreDay?undefined:this.store.data.threads[key], signal: controller.signal,verifyAccess:checkDeliveryAccess,
         restorePrivateDay:dayEnabled?async()=>{const background=await this.loadPrivateDay(m,controller.signal,started,privateDay.timeZone);checkDeliveryAccess();return background;}:undefined,
         onTaskEvent:event=>{if(event?.status==='started')sideEffectRisk=true;recordOperation(job,event);this.store.save();if(event.kind==='request_plan')this.log('task_plan_updated',{chatId:m.chat_id,topicId:m.thread_id||'',messageId:m.message_id,stage:job.plan.steps.map(s=>s.id+':'+s.status).join('，')});},

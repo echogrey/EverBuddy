@@ -277,3 +277,8 @@ test('public owner group response sends a native mention and preserves its topic
 test('unverified native mention is recorded and not retried',async t=>{
  const {bot,store}=fixture(t,async()=>({text:'你好 Alice',nativeMentions:[{id:'ou_alice',name:'Alice',aliases:[],type:'user'}],nativeOwnerDirectory:'/group-owner'}));store.data.users=['owner'];store.data.groups=['group-chat'];bot.botOpenId='our-bot';let count=0;bot.sendNativeMention=async()=>{count++;return {message_id:'possible',deliveryVerified:false}};const e=event('@_user_1 请@Alice',{chat_type:'group',chat_id:'group-chat',mentions:[{key:'@_user_1',id:{open_id:'our-bot'}}]});bot.accept(e);await drain(bot);bot.accept(e);await drain(bot);assert.equal(count,1);
 });
+
+test('SDK mentions without optional type resolve only configured same-group targets for the model',async t=>{
+ let received;const {bot,store}=fixture(t,async(_text,options)=>{received=options;return 'done'});store.data.users=['owner'];store.data.groups=['group'];bot.botOpenId='ou_self';bot.groupMentionTargets=chat=>chat==='group'?[{id:'ou_friend',name:'Alice',type:'user'},{id:'ou_robot',name:'Robot',type:'bot'}]:[];
+ bot.accept(event('@_user_1 请 @_user_2 和 @_user_3 看看',{chat_type:'group',chat_id:'group',mentions:[{key:'@_user_1',id:{open_id:'ou_self'}},{key:'@_user_2',id:{open_id:'ou_friend'}},{key:'@_user_3',id:{open_id:'ou_robot'}}]}));await drain(bot);assert.deepEqual(received.explicitMentionIds,['ou_friend']);assert.deepEqual(received.explicitMentionTargetIds,['ou_friend','ou_robot']);assert.deepEqual(received.explicitMentionRefs,[{key:'@_user_2',name:'Alice',type:'user'},{key:'@_user_3',name:'Robot',type:'bot'}]);
+});
