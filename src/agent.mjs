@@ -105,7 +105,7 @@ export async function collectResponse(events, { finalOnly = false, onThread = ()
     if(event.type==='item.completed'&&event.item.type==='mcp_tool_call'&&['set_task_plan','update_task_step'].includes(event.item.tool)&&!event.item.result?.isError){for(const b of event.item.result?.content||[])try{const r=JSON.parse(b.text);if(r.request_plan?.steps)plan=r.request_plan;}catch{}}
     if (event.type === 'turn.completed') {if(event.usage)onUsage(event.usage);completed=true;break;} // Do not wait for CLI/MCP shutdown after a completed turn.
     if (event.type === 'turn.failed') throw asQuotaError(event.error)||new Error(event.error?.message||'模型执行失败');
-    if (event.type === 'error') {if(event.message?.startsWith('Reconnecting... ')){reconnectNotice=event.message;onTiming('模型连接重试：'+event.message,Date.now()-started);continue;}throw asQuotaError(event)||new Error(event.message);}
+    if (event.type === 'error') {if(/^Reconnecting\.\.\.\s+\d+\/\d+\s+\(request timed out\)$/i.test(event.message||'')){reconnectNotice=event.message;onTiming('模型连接重试：'+event.message,Date.now()-started);continue;}throw asQuotaError(event)||new Error(event.message);}
   }
   if(!completed)throw new Error(reconnectNotice||'Codex 输出流结束，但任务未确认完成');
   onTiming('completed', Date.now() - started);
