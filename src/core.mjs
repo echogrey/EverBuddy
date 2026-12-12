@@ -1,3 +1,4 @@
+import {namedDraftTarget} from './private-group-targets.mjs';
 import {shortReviewAffirmative} from './review-short-context.mjs';
 import {mayClassifyReview} from './review-intent.mjs';
 import {naturalReviewApproval,naturalReviewExecution,naturalReviewCancel,naturalReviewOrdinal,naturalReviewQuotedText} from './group-review.mjs';
@@ -211,7 +212,7 @@ export class Bot {
       const ctx={scope:{app:this.appId,type:'private',chat:m.chat_id},owner:true,senderType:'user',senderId:user,originalText:text};
       if(this.groupReviews.list(ctx).length){try{const result=await this.groupReviews.approveQuoted(ctx);if(result){await reply('已按确认发送到原群。');return;}}catch(error){await reply(error.message);return;}}
     }
-    if(owner&&m.chat_type==='p2p'&&!quotaRetry&&!quotaReviewApproved&&m.message_type==='text'&&/^(?:(?:发给|发送给|发送到|发到).{1,100}|发.{1,100}的(?:吧)?[。！!\s]*)$/.test(text)&&this.groupReviews){
+    if(owner&&m.chat_type==='p2p'&&!quotaRetry&&!quotaReviewApproved&&m.message_type==='text'&&(namedDraftTarget(text)||/^(?:(?:发给|发送给|发送到|发到).{1,100}|发.{1,100}的(?:吧)?[。！!\s]*)$/.test(text))&&this.groupReviews){
       if(await tryReview('approveNamed'))return;
     }
     if(owner&&m.chat_type==='p2p'&&!quotaRetry&&!quotaReviewApproved&&m.message_type==='text'&&typeof m.parent_id==='string'&&m.parent_id&&/^(?:可以|好的|好|确认|同意|对)[。！!\s]*$/.test(text)&&this.groupReviews){

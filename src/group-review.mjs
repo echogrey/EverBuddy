@@ -1,3 +1,4 @@
+import {asksGroupOverview,matchingGroups,namesOf,namedDraftTarget,requireNamedGroup} from './private-group-targets.mjs';
 import {shortReviewAffirmative} from './review-short-context.mjs';
 import {decideReviewSelection} from './review-intent.mjs';
 import {decideGroupSend} from './group-send-intent.mjs';
@@ -7,18 +8,37 @@ const digest=value=>crypto.createHash('sha256').update(JSON.stringify(value)).di
 export const naturalReviewApproval=text=>/^(?:(?:好|好的|嗯|没问题)[，,\s]*)?(?:(?:不需要|不用|不必|无需)(?:修改|调整|改动|改了)[，,\s]*)?(?:确认发送|可以发|发|发送|发吧|发出去|可以发送|发送吧|同意发送|发到群里吧)[。！!\s]*$/.test(String(text||'').trim());
 export const naturalReviewExecution=text=>/^(?:(?:好|好的|嗯)[，,\s]*)?(?:确认执行|可以执行|执行吧|执行|确认归档|归档吧|确认写入|写入吧)[。！!\s]*$/.test(String(text||'').trim());
 export const naturalReviewCancel=text=>/^(?:请|好[，, ]*)?(?:取消(?:这份|这条|本次)?审核|这份(?:审核)?(?:不发|取消)|这条(?:审核)?(?:不发|取消))[吧。！!\s]*$/.test(String(text||'').trim());
-export const naturalReviewOrdinal=text=>{const m=String(text||'').trim().match(/^(?:请|好[，, ]*)?(?:发|发送|确认发送)第([一二三123])份(?:吧)?[。！!\s]*$/);return m?({'一':1,'二':2,'三':3,'1':1,'2':2,'3':3}[m[1]]):null};
+export function naturalReviewOrdinal(text){
+ const request=String(text||'').trim();
+ const match=request.match(/^(?:请|好[，, ]*)?(?:(?:发|发送|确认发送)(第[一二三123]份|上一份)(?:吧)?|(?:就)?把(第[一二三123]份|上一份)(?:发|发送)(?:了吧|出去吧|出去|掉吧|吧))[。！!\s]*$/);
+ if(!match)return null;
+ const which=match[1]||match[2];
+ return which==='上一份'?-2:({'一':1,'二':2,'三':3,'1':1,'2':2,'3':3}[which[1]]);
+}
+function orderedReview(all,ordinal){
+ if(all.some(d=>d.status!=='pending')||new Set(all.map(d=>d.createdAt)).size!==all.length)return null;
+ return [...all].reverse().at(ordinal<0?ordinal:ordinal-1);
+}
 export const naturalReviewQuotedText=text=>{const m=String(text||'').trim().match(/^(?:请)?(?:发送|发)(?:包含|提到)?[“\"]([^”\"\n]{2,200})[”\"](?:的那份|那份|这份|吧)[。！!\s]*$/);return m?.[1]||null};
 const unsafe=text=>/\bsk-[A-Za-z0-9_-]{8,}\b|\b(?:api[_-]?key|authorization|token|password|secret|database_url)\s*[:=]|\bbearer\s+[A-Za-z0-9._~-]{8,}|<\/?at\b/i.test(text);
 const fingerprint=d=>digest([d.id,d.app,d.owner,d.privateChat,d.group,d.topic,d.sourceId,d.content,d.createdAt,d.provenance||null,...(d.delegation?[d.delegation]:[]),...(d.mentions?[d.mentions,d.ownerHostDirectory||null]:[]),...(d.kind==='image'?[d.kind,d.imageFile,d.imageSha256]:d.kind==='card'?[d.kind,d.card]:d.kind==='archive'?[d.kind,d.archive]:d.kind==='document_image'?[d.kind,d.documentImage]:d.kind==='composite'?[d.kind,d.composite]:d.kind==='document_create'?[d.kind,d.documentCreate]:d.kind==='document'?[d.kind,d.document]:d.kind==='image_cancel'?[d.kind,d.imageFile,d.imageSha256,d.reminderCancel,d.reminderCancelPreview,...(d.media?[d.media]:[])]:d.kind==='reminder_cancel'?[d.kind,d.reminderCancel,d.reminderCancelPreview]:d.kind==='schedule'?[d.kind,d.schedule,d.schedulePreview]:d.kind==='image_schedule'?[d.kind,d.imageFile,d.imageSha256,d.schedule,d.schedulePreview]:[])]);
 
 // One app-local queue. Network effects are recorded before attempting delivery;
 // a crash or unverifiable receipt always requires manual reconciliation.
-export function createGroupReviewQueue({store,app,privateChatFor,authorizeGroup,authorizeDelegated=()=>false,authorizeOwnerHost=()=>false,authorizeProvenance=()=>false,authorizeImage=()=>false,authorizeMentions=()=>false,sendPrivate,sendGroup,sendGroupMention,inspectImage,sendPrivateImage,sendGroupImage,sendGroupCard,previewArchive,commitArchive,previewDocumentImage,commitDocumentImage,previewDocument,commitDocument,previewDocumentCreate,commitDocumentCreate,previewSchedule,commitSchedule,previewCancelReminder,commitCancelReminder,classifySend=null,classifyReview=null,immediateReviewReply=null,groupLabelFor=group=>group,now=Date.now}){
+export function createGroupReviewQueue({store,app,privateChatFor,authorizeGroup,authorizeDelegated=()=>false,authorizeOwnerHost=()=>false,authorizeProvenance=()=>false,authorizeImage=()=>false,authorizeMentions=()=>false,sendPrivate,sendGroup,sendGroupMention,inspectImage,sendPrivateImage,sendGroupImage,sendGroupCard,previewArchive,commitArchive,previewDocumentImage,commitDocumentImage,previewDocument,commitDocument,previewDocumentCreate,commitDocumentCreate,previewSchedule,commitSchedule,previewCancelReminder,commitCancelReminder,classifySend=null,classifyReview=null,immediateReviewReply=null,groupLabelFor=group=>group,groupAliasesFor=()=>[],now=Date.now}){
  store.data.groupDirectDeliveries??={};for(const d of Object.values(store.data.groupDirectDeliveries))if(d.status==='sending')d.status='uncertain';
  store.data.groupReviews??={};for(const d of Object.values(store.data.groupReviews))if(['preview_sending','sending','revising'].includes(d.status))d.status='uncertain';store.save();
  const reviews=()=>store.data.groupReviews;
- const allGroupsQuery=Symbol('all-groups-query');
+ const resolveTargets=async ids=>{
+  const labels=await Promise.all(ids.map(async id=>{
+   try{return String(await groupLabelFor(id)||id).replace(/[<>\r\n]/g,' ').trim().slice(0,100)||id}
+   catch{return id}
+  }));
+  return ids.map((id,i)=>{
+   const aliases=groupAliasesFor(id);
+   return {id,name:labels[i],...(aliases.length?{aliases:[...aliases]}:{})};
+  });
+ };
  const groupOwner=ctx=>ctx?.scope?.app===app&&ctx.scope.type==='group'&&ctx.owner===true&&ctx.senderType==='user'&&typeof ctx.senderId==='string'&&Boolean(ctx.sourceId)&&authorizeGroup(ctx)===true;
  const privateOwner=ctx=>ctx?.scope?.app===app&&ctx.scope.type==='private'&&ctx.owner===true&&ctx.senderType==='user'&&typeof ctx.senderId==='string'&&privateChatFor(ctx.senderId)===ctx.scope.chat;
  function validateDraft(d){if(!d||d.fingerprint!==fingerprint(d))throw Error('审核稿或目标已变化，请重新提交');}
@@ -53,18 +73,41 @@ export function createGroupReviewQueue({store,app,privateChatFor,authorizeGroup,
    if(!privateOwner(ctx)||ctx.scheduled||!ctx.sourceId)throw Error('仅本人私聊可查看目标群');
    const makeContext=chat=>({scope:{app,chat,type:'group',topic:''},owner:true,senderType:'user',senderId:ctx.senderId,sourceId:ctx.sourceId});
    const ids=(store.data.groups||[]).filter(id=>groupOwner(makeContext(id)));
-   const groups=await Promise.all(ids.map(async id=>{let name;try{name=await groupLabelFor(id)}catch{}return {id,name:String(name||id).replace(/[<>\r\n]/g,' ').slice(0,100)};}));
+   const groups=await resolveTargets(ids);
    if(!stillValid()||!privateOwner(ctx))throw Error('本人私聊授权或请求已变化');
-   return {groups:groups.filter(g=>groupOwner(makeContext(g.id)))};
+   return {groups:groups.filter(g=>groupOwner(makeContext(g.id))&&store.data.groups?.includes(g.id))};
   },
-  async recentGroupTasks(ctx,{group='',stillValid=()=>true}={},internal){
+  async recentGroupTasks(ctx,{group='',stillValid=()=>true}={}){
    if(!privateOwner(ctx)||ctx.scheduled||!ctx.sourceId)throw Error('仅本人私聊可查看群任务');
-   if(!group){const request=String(ctx.originalText||'');if(!/(群|群聊)/.test(request)||!/(任务|进度|状态|处理|图片)/.test(request)||!/(查|看|问|怎么样|如何|怎样|进度|状态|结果|(?:完成|结束|发出|发了).{0,8}(?:吗|没|没有|？|\?))/.test(request)||/(不要|别|不必|不用|无需|不想).{0,16}(查|看|问|任务|进度|状态)/.test(request))throw Error('请明确询问群任务状态');const targets=(await this.listTargets(ctx,{stillValid})).groups;if(targets.some(t=>request.includes(t.name)||request.includes(t.id)))throw Error('请求指定了群，请明确选择唯一目标');if(!targets.length)return {groups:[],note:'没有已授权群；没有记录不代表未发生。'};const groups=[];for(const target of targets)groups.push(await this.recentGroupTasks(ctx,{group:target.id,stillValid},allGroupsQuery));if(!stillValid()||!privateOwner(ctx)||targets.some(t=>!groupOwner({scope:{app,chat:t.id,type:'group',topic:''},owner:true,senderType:'user',senderId:ctx.senderId,sourceId:ctx.sourceId})))throw Error('本人或群授权已变化');return {groups,note:'仅汇总本人当前已授权群；历史回复不证明实际交付。'};}
-   if(typeof group!=='string'||!(store.data.groups||[]).includes(group))throw Error('目标群未登记或未授权');
-   const request=String(ctx.originalText||'');if(!/(任务|进度|状态|处理|图片|发出|发了)/.test(request)||!/(查|看|问|怎么样|如何|怎样|进度|状态|结果|(?:完成|结束|发出|发了).{0,8}(?:吗|没|没有|？|\?))/.test(request)||/(不要|别|不必|不用|无需|不想).{0,16}(查|看|问|任务|进度|状态)/.test(request))throw Error('请明确询问指定群的任务状态');const targets=(await this.listTargets(ctx,{stillValid})).groups,chosen=targets.find(x=>x.id===group);if(!chosen)throw Error('目标群未授权');const byId=/^oc_[A-Za-z0-9]+$/.test(group)&&request.includes(group);if(internal!==allGroupsQuery&&!byId&&(!request.includes(chosen.name)||targets.filter(x=>request.includes(x.name)).length!==1||targets.filter(x=>x.name===chosen.name).length!==1))throw Error('群名称不明确，请明确指定唯一目标');
-   const groupContext={scope:{app,chat:group,type:'group',topic:''},owner:true,senderType:'user',senderId:ctx.senderId,sourceId:ctx.sourceId};if(!stillValid()||!privateOwner(ctx)||!groupOwner(groupContext))throw Error('本人或群授权已变化');const rows=[];for(const [key,records] of Object.entries(store.data.taskRecords||{})){if(!key.startsWith('group:')||!key.endsWith(':'+group)||!Array.isArray(records))continue;for(const r of records){if(!r||typeof r!=='object')continue;const operations=Array.isArray(r.operations)?r.operations:[],deliveries=Array.isArray(r.deliveries)?r.deliveries:[];rows.push({goal:String(r.goal||'').slice(0,240),status:String(r.status||'unknown').slice(0,40),startedAt:String(r.startedAt||'').slice(0,40),progress:String(r.progress||'').slice(0,240),operations:operations.slice(-10).map(o=>({name:String(o?.name||'unknown').slice(0,80),status:String(o?.status||'unknown').slice(0,40),verification:['verified','unverified','not_checked'].includes(o?.verification)?o.verification:'not_checked',hasMessageReceipt:typeof o?.refs?.message_id==='string'&&Boolean(o.refs.message_id)})),verifiedOperations:operations.filter(o=>o?.status==='succeeded'&&o.verification==='verified').length,unverifiedOperations:operations.filter(o=>o?.status!=='succeeded'||o.verification!=='verified').length,verifiedDeliveries:deliveries.filter(d=>d?.verified===true).length,unverifiedDeliveries:deliveries.filter(d=>d?.verified!==true).length});}}
-   const reviewEvidence=Object.values(reviews()).filter(d=>d&&d.app===app&&d.owner===ctx.senderId&&d.privateChat===ctx.scope.chat&&d.group===group&&d.fingerprint===fingerprint(d)).sort((a,b)=>b.createdAt-a.createdAt).slice(0,8).map(d=>({kind:d.kind||'text',status:d.status,createdAt:d.createdAt,...(d.delegation?{requestedBy:d.delegation.requester}:{}),...(d.kind==='document_create'&&d.createdDocumentId?{createdDocumentId:d.createdDocumentId,createdDocumentUrl:d.createdDocumentUrl||''}:{}),...(d.kind==='composite'?{phase:d.phase||'unknown',steps:Object.fromEntries(Object.entries(d.steps||{}).map(([name,state])=>[name,state==='sending'?'unknown':state]))}:d.kind==='image_schedule'?{imageStatus:d.imageMessageId?'verified':d.phase==='sending_image'?'unknown':['preview','pending'].includes(d.phase)?'not_started':'unknown',scheduleStatus:d.scheduleId?'created':d.phase==='creating_schedule'?'unknown':['preview','pending','sending_image','image_verified'].includes(d.phase)?'not_started':'unknown'}:d.kind==='image'?{imageStatus:d.messageId?'verified':d.status==='pending'?'not_started':'unknown'}:d.kind==='schedule'?{scheduleStatus:d.scheduleId?'created':d.status==='pending'?'not_started':'unknown'}:{})}));
-   const history=[];for(const [key,records] of Object.entries(store.data.history||{})){if(!key.startsWith('group:')||!key.endsWith(':'+group)||!Array.isArray(records))continue;for(let i=Math.max(0,records.length-10);i<records.length;i++){const e=records[i];if(!e||e.sender?.id==='assistant')continue;const next=records[i+1],reply=next?.sender?.id==='assistant'?String(next.text||'').slice(0,1000):null;history.push({at:String(e.at||'').slice(0,40),request:String(e.text||'').split('\n\n当前群最近公开消息')[0].slice(0,500),reply,evidence:'historical_response',delivery:'not_checked'});}}history.sort((a,b)=>b.at.localeCompare(a.at));rows.sort((a,b)=>b.startedAt.localeCompare(a.startedAt));if(!stillValid()||!privateOwner(ctx)||!groupOwner(groupContext))throw Error('本人或群授权已变化');return {group:chosen.name,tasks:rows.slice(0,8),history:history.slice(0,8),reviewEvidence,note:'仅为本实例的任务及本人审核记录；回复交付计数只代表任务回复，不代表图片或其他动作。动作仅显示最近10项；未核验的交付不能说已送达，执行结束不等于已验收；没有记录不代表未发生。'};
+   if(typeof group!=='string'||(group&&!store.data.groups?.includes(group)))throw Error('目标群未登记或未授权');
+   const request=String(ctx.originalText||'');
+   if(!/(任务|进度|状态|处理|图片|发出|发了)/.test(request)||
+      !/(查|看|问|怎么样|如何|怎样|进度|状态|结果|有哪些|有什么|汇总|(?:完成|结束|送达|发出|发了).{0,8}(?:吗|没|没有|？|\?))/.test(request)||
+      /(不要|别|不必|不用|无需|不想).{0,16}(查|看|问|任务|进度|状态)/.test(request))throw Error('请明确询问群任务状态');
+   const targets=(await this.listTargets(ctx,{stillValid})).groups;
+   if(group){
+    if(!targets.some(t=>t.id===group))throw Error('目标群未授权');
+    requireNamedGroup(targets,request,group);
+   }else if(matchingGroups(targets,request).length||!asksGroupOverview(request)){
+    throw Error('请求指定了群或范围不明确，请明确选择唯一目标');
+   }
+   const read=chosen=>{
+   const group=chosen.id;
+   const groupContext={scope:{app,chat:group,type:'group',topic:''},owner:true,senderType:'user',senderId:ctx.senderId,sourceId:ctx.sourceId};if(!stillValid()||!privateOwner(ctx)||!groupOwner(groupContext))throw Error('本人或群授权已变化');
+   const allowed=topic=>groupOwner({...groupContext,scope:{...groupContext.scope,topic}});
+   const inScope=key=>{
+    const [kind,first,second,...extra]=key.split(':');
+    if(kind!=='group'||extra.length)return false;
+    return second===undefined?first===group:!!first&&second===group&&allowed(first);
+   };
+   const rows=[];for(const [key,records] of Object.entries(store.data.taskRecords||{})){if(!inScope(key)||!Array.isArray(records))continue;for(const r of records){if(!r||typeof r!=='object')continue;const operations=Array.isArray(r.operations)?r.operations:[],deliveries=Array.isArray(r.deliveries)?r.deliveries:[];rows.push({goal:String(r.goal||'').slice(0,240),status:String(r.status||'unknown').slice(0,40),startedAt:String(r.startedAt||'').slice(0,40),progress:String(r.progress||'').slice(0,240),operations:operations.slice(-10).map(o=>({name:String(o?.name||'unknown').slice(0,80),status:String(o?.status||'unknown').slice(0,40),verification:['verified','unverified','not_checked'].includes(o?.verification)?o.verification:'not_checked',hasMessageReceipt:typeof o?.refs?.message_id==='string'&&Boolean(o.refs.message_id)})),verifiedOperations:operations.filter(o=>o?.status==='succeeded'&&o.verification==='verified').length,unverifiedOperations:operations.filter(o=>o?.status!=='succeeded'||o.verification!=='verified').length,verifiedDeliveries:deliveries.filter(d=>d?.verified===true).length,unverifiedDeliveries:deliveries.filter(d=>d?.verified!==true).length});}}
+   const reviewEvidence=Object.values(reviews()).filter(d=>d&&d.app===app&&d.owner===ctx.senderId&&d.privateChat===ctx.scope.chat&&d.group===group&&(!d.topic||allowed(d.topic))&&d.fingerprint===fingerprint(d)).sort((a,b)=>b.createdAt-a.createdAt).slice(0,8).map(d=>({kind:d.kind||'text',status:d.status,createdAt:d.createdAt,...(d.delegation?{requestedBy:d.delegation.requester}:{}),...(d.kind==='document_create'&&d.createdDocumentId?{createdDocumentId:d.createdDocumentId,createdDocumentUrl:d.createdDocumentUrl||''}:{}),...(d.kind==='composite'?{phase:d.phase||'unknown',steps:Object.fromEntries(Object.entries(d.steps||{}).map(([name,state])=>[name,state==='sending'?'unknown':state]))}:d.kind==='image_schedule'?{imageStatus:d.imageMessageId?'verified':d.phase==='sending_image'?'unknown':['preview','pending'].includes(d.phase)?'not_started':'unknown',scheduleStatus:d.scheduleId?'created':d.phase==='creating_schedule'?'unknown':['preview','pending','sending_image','image_verified'].includes(d.phase)?'not_started':'unknown'}:d.kind==='image'?{imageStatus:d.messageId?'verified':d.status==='pending'?'not_started':'unknown'}:d.kind==='schedule'?{scheduleStatus:d.scheduleId?'created':d.status==='pending'?'not_started':'unknown'}:{})}));
+   const history=[];for(const [key,records] of Object.entries(store.data.history||{})){if(!inScope(key)||!Array.isArray(records))continue;for(let i=Math.max(0,records.length-10);i<records.length;i++){const e=records[i];if(!e||e.sender?.id==='assistant')continue;const next=records[i+1],reply=next?.sender?.id==='assistant'?String(next.text||'').slice(0,1000):null;history.push({at:String(e.at||'').slice(0,40),request:String(e.text||'').split('\n\n当前群最近公开消息')[0].slice(0,500),reply,evidence:'historical_response',delivery:'not_checked'});}}history.sort((a,b)=>b.at.localeCompare(a.at));rows.sort((a,b)=>b.startedAt.localeCompare(a.startedAt));if(!stillValid()||!privateOwner(ctx)||!groupOwner(groupContext))throw Error('本人或群授权已变化');return {group:chosen.name,tasks:rows.slice(0,8),history:history.slice(0,8),reviewEvidence,note:'仅为本实例的任务、历史回复及本人审核记录，历史回复不证明已送达；回复交付计数只代表任务回复，不代表图片或其他动作。动作仅显示最近10项；未核验的交付不能说已送达，执行结束不等于已验收；没有记录不代表未发生。'};
+   };
+   if(group)return read(targets.find(t=>t.id===group));
+   const groups=targets.map(read);
+   if(!stillValid()||!privateOwner(ctx))throw Error('本人私聊授权或请求已变化');
+   return {groups,note:'仅汇总本人当前已授权群。历史回复不证明实际交付。'};
   },
   async reviseFromPrivate(ctx,{id='',content,stillValid=()=>true}){
    if(!privateOwner(ctx)||ctx.scheduled||!ctx.sourceId)throw Error('仅本人私聊可修改审核稿');const request=String(ctx.originalText||'');
@@ -83,14 +126,16 @@ export function createGroupReviewQueue({store,app,privateChatFor,authorizeGroup,
    if(typeof content!=='string'||!content.trim()||content.length>12000||unsafe(content))throw Error('发送内容无效或疑似含凭证');
    const targets=(await this.listTargets(ctx,{stillValid})).groups,chosen=targets.find(x=>x.id===group);if(!chosen)throw Error('目标群未授权');
    if(classifySend){
-    const candidates=targets.map(x=>({groupId:x.id,label:x.name,slug:x.id,aliases:[x.name]}));const decision=await decideGroupSend({ctx,group,content,groups:candidates,classify:classifySend});if(!decision)throw Error('无法确认目标群或发送内容符合你的要求，请说明目标和内容后重试');
-    if(!stillValid()||!privateOwner(ctx)||String(await groupLabelFor(group)||group)!==chosen.name)throw Error('群名称或本人授权已变化，请重新确认');
+    const named=matchingGroups(targets,request);
+    if(named.length>1||named.length===1&&named[0].id!==group)throw Error('群名称不明确，请明确指定唯一目标');
+    const candidates=targets.map(x=>({groupId:x.id,label:x.name,slug:x.id,aliases:namesOf(x)}));const decision=await decideGroupSend({ctx,group,content,groups:candidates,classify:classifySend});if(!decision)throw Error('无法确认目标群或发送内容符合你的要求，请说明目标和内容后重试');
+    if(!stillValid()||!privateOwner(ctx)||digest((await this.listTargets(ctx,{stillValid})).groups)!==digest(targets))throw Error('群名称或本人授权已变化，请重新确认');
     const retry=/^(?:请)?(?:重试|再试(?:一次|一下)?|重新发送)[。！!\s]*$/.test(request.trim());const contentDigest=digest(content);
     if(retry&&Object.values(store.data.groupDirectDeliveries||{}).some(d=>d.owner===ctx.senderId&&d.privateChat===ctx.scope.chat&&d.group===group&&d.contentDigest===contentDigest&&['sending','sent','uncertain'].includes(d.status)))throw Error('相同内容已有发送记录或状态不明，请先核查群消息');
    }else{
     if(!/(发|发送|转告|告诉|通知)/.test(request)||/(不要|别|先别|暂不|审核|预览|先.{0,8}(?:看|确认|同意)|确认(?:后|再)|不发)/.test(request))throw Error('请明确要求直接发送');
     if(!request.includes(content)&&!/(整理|总结|概括|提炼|润色|改写|写一|生成)/.test(request))throw Error('请明确提供原文或要求整理，内容不得含凭证');
-    const byId=/^oc_[A-Za-z0-9]+$/.test(group)&&request.includes(group);if(!byId&&(!request.includes(chosen.name)||targets.filter(x=>request.includes(x.name)).length!==1||targets.filter(x=>x.name===chosen.name).length!==1))throw Error('群名称不明确，请明确指定唯一目标');
+    requireNamedGroup(targets,request,group);
    }
    const destination={scope:{app,chat:group,type:'group',topic:''},owner:true,senderType:'user',senderId:ctx.senderId,sourceId:ctx.sourceId};if(!stillValid()||!privateOwner(ctx)||!groupOwner(destination))throw Error('本人或群授权已变化');
    store.data.groupDirectDeliveries??={};const id='direct-'+digest([app,ctx.senderId,ctx.sourceId]).slice(0,24),all=store.data.groupDirectDeliveries;if(all[id])throw Error('此发送请求已处理或状态不明，请勿重复');all[id]={id,owner:ctx.senderId,privateChat:ctx.scope.chat,group,contentDigest:digest(content),status:'sending',createdAt:now()};store.save();
@@ -99,10 +144,10 @@ export function createGroupReviewQueue({store,app,privateChatFor,authorizeGroup,
   async prepareFromPrivate(ctx,{group,content,stillValid=()=>true}){
    if(!privateOwner(ctx)||ctx.scheduled||!ctx.sourceId)throw Error('仅本人私聊可提交群消息审核');
    if(typeof group!=='string'||!group||!Array.isArray(store.data.groups)||!store.data.groups.includes(group))throw Error('目标群未登记');
-   const request=String(ctx.originalText||'');let label;try{label=await groupLabelFor(group)}catch{}label=String(label||'').trim();
-   const explicitId=/^oc_[A-Za-z0-9]+$/.test(group)&&request.includes(group);
-   if(!label||(!request.includes(label)&&!explicitId)||!/(发|发送|转告|告诉)/.test(request)||/(不要发|别发|不发送|暂不发)/.test(request))throw Error('请明确指定目标群并要求发送');
-   if(!explicitId){const labels=await Promise.all(store.data.groups.map(async id=>{try{return String(await groupLabelFor(id)||'').trim()}catch{return ''}}));if(labels.some(x=>!x)||labels.filter(x=>request.includes(x)).length!==1||labels.filter(x=>x===label).length!==1)throw Error('群名称不明确，请使用群标识');}
+   const request=String(ctx.originalText||'');
+   if(!/(发|发送|转告|告诉)/.test(request)||/(不要发|别发|不发送|暂不发)/.test(request))throw Error('请明确指定目标群并要求发送');
+   const {groups}=await this.listTargets(ctx,{stillValid});
+   requireNamedGroup(groups,request,group);
    const asksDraft=/(整理|总结|概括|提炼|润色|改写|写一|生成)/.test(request);
    if(typeof content!=='string'||!content.trim()||(!request.includes(content)&&!asksDraft))throw Error('请明确提供要发送的原文或要求整理草稿');
    if(!privateOwner(ctx)||!stillValid())throw Error('本人私聊授权或请求已变化');
@@ -299,7 +344,7 @@ export function createGroupReviewQueue({store,app,privateChatFor,authorizeGroup,
    const all=Object.values(reviews()).filter(d=>d.app===app&&d.owner===ctx.senderId&&d.privateChat===ctx.scope.chat&&now()-d.createdAt<=86400000).sort((a,b)=>b.createdAt-a.createdAt);
    const pending=all.filter(d=>d.status==='pending');
    const ordinal=naturalReviewOrdinal(ctx.originalText);let draft;
-   if(ordinal){const ordered=[...all].reverse();if(ordered.length<ordinal||ordered.some(x=>x.status!=='pending')||new Set(ordered.map(x=>x.createdAt)).size!==ordered.length)throw Error('审核顺序不明确，请说明审核编号');draft=ordered[ordinal-1];}
+   if(ordinal){draft=orderedReview(all,ordinal);if(!draft)throw Error('审核顺序不明确，请说明审核编号');}
    else {if(pending.length!==1||all[0]?.id!==pending[0]?.id)throw Error('待审核内容不唯一或最近一份已处理，请说明审核编号');draft=pending[0];}
    if(draft.kind&&draft.kind!=='image')throw Error('这份审核包含定时任务，请按预览明确确认');
    return this.approve(ctx,draft.id,{natural:true});
@@ -317,9 +362,21 @@ export function createGroupReviewQueue({store,app,privateChatFor,authorizeGroup,
    if(!privateOwner(ctx)||ctx.scheduled||typeof classifyReview!=='function')return null;
    const current=()=>Object.values(reviews()).filter(d=>d.app===app&&d.owner===ctx.senderId&&d.privateChat===ctx.scope.chat&&d.status==='pending'&&now()-d.createdAt<=86400000).sort((a,b)=>b.createdAt-a.createdAt);
    const initial=current();if(!initial.some(d=>!d.kind))return null;for(const d of initial)validateDraft(d);
-   const candidates=await Promise.all(initial.map(async d=>({id:d.id,group:String(await groupLabelFor(d.group)||d.group).slice(0,100),kind:d.kind||'text',content:d.kind?'':d.content})));if(!stillValid()||!privateOwner(ctx))throw Error('本人授权已变化');
-   const selected=await decideReviewSelection({text:ctx.originalText,history,drafts:candidates,classify:prompt=>classifyReview(prompt,ctx,signal)});if(!stillValid())return null;if(!selected||initial.find(d=>d.id===selected)?.kind)return null;
-   const latest=current(),labels=await Promise.all(latest.map(async d=>String(await groupLabelFor(d.group)||d.group).slice(0,100)));if(!stillValid()||!privateOwner(ctx)||JSON.stringify(initial.map(d=>[d.id,d.fingerprint]))!==JSON.stringify(current().map(d=>[d.id,d.fingerprint]))||JSON.stringify(labels)!==JSON.stringify(candidates.map(d=>d.group)))throw Error('审核内容、群名或授权已变化，请重新确认');for(const d of current())validateDraft(d);
+   const snapshot=initial.map(d=>[d.id,d.fingerprint]);
+   const directory=()=>resolveTargets([...new Set([...(store.data.groups||[]),...current().map(d=>d.group)])]);
+   const targets=await directory();
+   if(!stillValid()||!privateOwner(ctx))throw Error('本人授权已变化');
+   const named=matchingGroups(targets,ctx.originalText);
+   if(named.length>1)throw Error('目标群名称不明确，请使用审核编号');
+   const candidates=initial.filter(d=>!named.length||d.group===named[0].id).map(d=>{
+    const target=targets.find(t=>t.id===d.group);
+    return {id:d.id,group:target.name,aliases:target.aliases,kind:d.kind||'text',content:d.kind?'':d.content};
+   });
+   const selected=await decideReviewSelection({text:ctx.originalText,history,drafts:candidates,classify:prompt=>classifyReview(prompt,ctx,signal)});
+   if(!stillValid()||!selected||initial.find(d=>d.id===selected)?.kind)return null;
+   const latest=await directory();
+   if(!stillValid()||!privateOwner(ctx)||digest(snapshot)!==digest(current().map(d=>[d.id,d.fingerprint]))||digest(latest)!==digest(targets))throw Error('审核内容、群名或授权已变化，请重新确认');
+   for(const d of current())validateDraft(d);
    return this.approve({...ctx,originalText:'确认发送 '+selected},selected);
   },
   async approveQuoted(ctx){
@@ -332,12 +389,23 @@ export function createGroupReviewQueue({store,app,privateChatFor,authorizeGroup,
    if(!privateOwner(ctx))throw Error('仅本人私聊可确认审核');
    const text=String(ctx.originalText||'').trim().replace(/[。！!\s]+$/,'');
    const pending=()=>Object.values(reviews()).filter(d=>d.app===app&&d.owner===ctx.senderId&&d.privateChat===ctx.scope.chat&&d.status==='pending'&&now()-d.createdAt<=86400000);
-   const initial=pending(),groups=[...new Set([...(store.data.groups||[]),...initial.map(d=>d.group)])],names=await Promise.all(groups.map(async group=>({group,name:String(await groupLabelFor(group)||'').trim()})));
-   if(!stillValid()||!privateOwner(ctx)||JSON.stringify(pending().map(d=>d.id).sort())!==JSON.stringify(initial.map(d=>d.id).sort()))throw Error('审核内容或授权已变化，请重新确认');
-   const matches=names.filter(({name})=>name&&['发给'+name,'发送给'+name,'发送到'+name,'发到'+name,'发'+name+'的'].some(v=>text===v||text===v+'吧'));
-   if(matches.length===0)return null;if(matches.length!==1)throw Error('目标群名称不明确，请使用审核编号');
-   const selected=initial.filter(d=>d.group===matches[0].group);if(selected.length===0)return null;if(selected.length!==1||selected[0].kind&&selected[0].kind!=='image')throw Error('该群审核内容不唯一或包含定时任务，请使用审核编号');
-   const latest=await Promise.all(groups.map(async group=>({group,name:String(await groupLabelFor(group)||'').trim()})));if(!stillValid()||JSON.stringify(latest)!==JSON.stringify(names)||!privateOwner(ctx)||JSON.stringify(pending().map(d=>d.id).sort())!==JSON.stringify(initial.map(d=>d.id).sort()))throw Error('群名称、审核稿或授权已变化，请重新确认');
+   const snapshot=()=>pending().map(d=>[d.id,d.fingerprint]).sort(([a],[b])=>a.localeCompare(b));
+   const initial=pending(),before=digest(snapshot());
+   const directory=()=>resolveTargets([...new Set([...(store.data.groups||[]),...pending().map(d=>d.group)])]);
+   const names=await directory();
+   if(!stillValid()||!privateOwner(ctx)||digest(snapshot())!==before)throw Error('审核内容或授权已变化，请重新确认');
+   const explicit=namedDraftTarget(text)?.toLowerCase();
+   const matches=names.filter(target=>namesOf(target).some(label=>{
+    const name=label.toLowerCase(),request=text.toLowerCase();
+    return explicit?explicit===name:['发给'+name,'发送给'+name,'发送到'+name,'发到'+name,'发'+name+'的'].some(v=>request===v||request===v+'吧');
+   }));
+   if(!matches.length&&!explicit)return null;
+   if(matches.length!==1)throw Error('目标群名称不明确，请使用审核编号');
+   const selected=initial.filter(d=>d.group===matches[0].id);
+   if(!selected.length&&!explicit)return null;
+   if(selected.length!==1||selected[0].kind&&selected[0].kind!=='image')throw Error('该群审核内容不唯一或包含其他操作，请使用审核编号');
+   const latest=await directory();
+   if(!stillValid()||digest(latest)!==digest(names)||!privateOwner(ctx)||digest(snapshot())!==before)throw Error('群名称、审核稿或授权已变化，请重新确认');
    return this.approve({...ctx,originalText:'确认发送 '+selected[0].id},selected[0].id);
   },
   async approveReferenced(ctx){
@@ -348,7 +416,7 @@ export function createGroupReviewQueue({store,app,privateChatFor,authorizeGroup,
   },
   async approve(ctx,id,{natural=false,reference=false}={}){
 
-   if(!privateOwner(ctx))throw Error('仅本人私聊可确认审核');const d=reviews()[id];if(!d||d.app!==app||d.owner!==ctx.senderId||d.privateChat!==ctx.scope.chat||d.status!=='pending')throw Error('审核稿不存在、已处理或状态不明');validateDraft(d);if(now()-d.createdAt>86400000)throw Error('审核稿已过期');if(reference){if(d.kind||!d.previewMessageId||d.previewMessageId!==ctx.replyTo||!/^(?:可以|好的|好|确认|同意|对)[。！!\s]*$/.test(String(ctx.originalText||'').trim()))throw Error('审核回复已变化，请重新确认');}else if(natural){const current=Object.values(reviews()).filter(x=>x.app===app&&x.owner===ctx.senderId&&x.privateChat===ctx.scope.chat&&now()-x.createdAt<=86400000).sort((a,b)=>b.createdAt-a.createdAt);const ordinal=naturalReviewOrdinal(ctx.originalText),ordered=[...current].reverse();const matches=ordinal?ordered.every(x=>x.status==='pending')&&new Set(ordered.map(x=>x.createdAt)).size===ordered.length&&ordered[ordinal-1]?.id===id:naturalReviewApproval(ctx.originalText)&&current.filter(x=>x.status==='pending').length===1&&current[0]?.id===id;if(!matches||(d.kind&&d.kind!=='image'))throw Error('审核内容已变化，请重新确认');}else if(String(ctx.originalText||'').trim()!==(d.kind==='schedule'?'确认创建 ':['image_schedule','image_cancel','document','document_create','document_image','archive','composite','reminder_cancel'].includes(d.kind)?'确认执行 ':'确认发送 ')+id)throw Error('请在本人私聊明确确认审核编号');
+   if(!privateOwner(ctx))throw Error('仅本人私聊可确认审核');const d=reviews()[id];if(!d||d.app!==app||d.owner!==ctx.senderId||d.privateChat!==ctx.scope.chat||d.status!=='pending')throw Error('审核稿不存在、已处理或状态不明');validateDraft(d);if(now()-d.createdAt>86400000)throw Error('审核稿已过期');if(reference){if(d.kind||!d.previewMessageId||d.previewMessageId!==ctx.replyTo||!/^(?:可以|好的|好|确认|同意|对)[。！!\s]*$/.test(String(ctx.originalText||'').trim()))throw Error('审核回复已变化，请重新确认');}else if(natural){const current=Object.values(reviews()).filter(x=>x.app===app&&x.owner===ctx.senderId&&x.privateChat===ctx.scope.chat&&now()-x.createdAt<=86400000).sort((a,b)=>b.createdAt-a.createdAt);const ordinal=naturalReviewOrdinal(ctx.originalText);const matches=ordinal?orderedReview(current,ordinal)?.id===id:naturalReviewApproval(ctx.originalText)&&current.filter(x=>x.status==='pending').length===1&&current[0]?.id===id;if(!matches||(d.kind&&d.kind!=='image'))throw Error('审核内容已变化，请重新确认');}else if(String(ctx.originalText||'').trim()!==(d.kind==='schedule'?'确认创建 ':['image_schedule','image_cancel','document','document_create','document_image','archive','composite','reminder_cancel'].includes(d.kind)?'确认执行 ':'确认发送 ')+id)throw Error('请在本人私聊明确确认审核编号');
    if(!groupOwner({scope:{app,chat:d.group,type:'group',topic:d.topic},owner:true,senderType:'user',senderId:d.owner,sourceId:d.sourceId}))throw Error('目标群或所有者授权已变化');if(d.delegation&&authorizeDelegated(d)!==true)throw Error('管理员本机运行授权已变化，请重新审核');if(d.mentions&&authorizeMentions(d)!==true)throw Error('群提及对象或授权已变化，请重新审核');if(d.provenance&&authorizeProvenance(d)!==true)throw Error('本人资料授权或内容已变化，请重新审核');if(d.kind==='reminder_cancel'&&(typeof previewCancelReminder!=='function'||digest(previewCancelReminder({scope:{app,chat:d.group,type:'group',topic:d.topic},owner:true,senderType:'user',senderId:d.owner,sourceId:d.sourceId},d.reminderCancel,d))!==digest(d.reminderCancelPreview)))throw Error('提醒或授权已变化，请重新审核');if(d.kind==='image_cancel')return approveImageCancel(ctx,d);if(d.kind==='image_schedule')return approveImageSchedule(ctx,d);if(d.kind==='composite')return approveComposite(ctx,d);if(d.kind==='schedule'&&(typeof previewSchedule!=='function'||digest(previewSchedule({scope:{app,chat:d.group,type:'group',topic:d.topic},owner:true,senderType:'user',senderId:d.owner,sourceId:d.sourceId},d.schedule))!==digest(d.schedulePreview)))throw Error('定时任务或下次执行时间已变化，请重新审核');if(d.kind==='image'&&(authorizeImage({scope:{app,chat:d.group,type:'group',topic:d.topic},owner:true,senderType:'user',senderId:d.owner,sourceId:d.sourceId})!==true||typeof inspectImage!=='function'||typeof sendGroupImage!=='function'||inspectImage(d.imageFile).sha256!==d.imageSha256))throw Error('审核图片已变化，请重新审核');d.status='sending';store.save();
    try{if(d.kind==='reminder_cancel'){const result=await commitCancelReminder({scope:{app,chat:d.group,type:'group',topic:d.topic},owner:true,senderType:'user',senderId:d.owner,sourceId:d.sourceId},d.reminderCancel,d);if(result?.cancelled!==true)throw Error('取消未确认');d.status='sent';store.save();return {reminderCancelled:true,id};}if(d.kind==='document_create'){if(typeof commitDocumentCreate!=='function')throw Error('文档创建服务未配置');const result=await commitDocumentCreate({scope:{app,chat:d.group,type:'group',topic:d.topic},owner:true,senderType:'user',senderId:d.owner,sourceId:d.sourceId},d.documentCreate,receipt=>{d.createdDocumentId=receipt.document_id;d.createdDocumentUrl=receipt.url||'';store.save()});if(result?.verified!==true)throw Error('创建文档未验证');d.status='sent';store.save();return {documentCreated:true,id,documentId:result.document_id,url:result.url};}if(d.kind==='document_image'){if(typeof commitDocumentImage!=='function')throw Error('文档插图服务未配置');const result=await commitDocumentImage({scope:{app,chat:d.group,type:'group',topic:d.topic},owner:true,senderType:'user',senderId:d.owner,sourceId:d.sourceId},d.documentImage,receipt=>{d.documentImageBlockId=receipt.blockId;d.documentImageFileToken=receipt.fileToken;store.save()});if(result?.verified!==true)throw Error('插图回读未确认');d.status='sent';d.documentImageBlockId=result.blockId;store.save();return {documentImageInserted:true,id};}if(d.kind==='archive'){if(typeof commitArchive!=='function')throw Error('图片归档服务未配置');const result=await commitArchive({scope:{app,chat:d.group,type:'group',topic:d.topic},owner:true,senderType:'user',senderId:d.owner,sourceId:d.sourceId},d.archive);if(result?.saved!==true||result.privacy!=='closed')throw Error('图片归档未验证');d.status='sent';d.archiveFileToken=result.file_token;store.save();return {imageArchived:true,id};}if(d.kind==='document'){if(typeof commitDocument!=='function')throw Error('文档服务未配置');const result=await commitDocument({scope:{app,chat:d.group,type:'group',topic:d.topic},owner:true,senderType:'user',senderId:d.owner,sourceId:d.sourceId},d.document,d.content,d.delegation?structuredClone(d):null);if(result?.verified!==true)throw Error('文档追加未验证');d.status='sent';store.save();return {documentUpdated:true,id};}if(d.kind==='card'){if(typeof sendGroupCard!=='function')throw Error('卡片服务未配置');const receipt=await sendGroupCard({scope:{app,chat:d.group,type:'group',topic:d.topic},owner:!d.delegation,senderType:'user',senderId:d.delegation?.requester||d.owner,sourceId:d.sourceId},d.card);if(!receipt?.message_id||receipt.deliveryVerified!==true)throw Error('卡片回执未验证');d.status='sent';d.messageId=receipt.message_id;store.save();return {sent:true,id};}if(d.kind==='schedule'){if(typeof commitSchedule!=='function')throw Error('任务服务未配置');const result=await commitSchedule({scope:{app,chat:d.group,type:'group',topic:d.topic},owner:true,senderType:'user',senderId:d.owner,sourceId:d.sourceId},d.schedule);if(result?.created!==true||!result.id)throw Error('任务创建状态未确认');d.status='sent';d.scheduleId=result.id;store.save();return {scheduled:true,id,nextAt:result.next_at};}const receipt=d.kind==='image'?await sendGroupImage(d.group,d.imageFile,d.id,{topic:d.topic,sourceId:d.sourceId,expectedSha256:d.imageSha256}):d.mentions?await sendGroupMention(d.group,d.content,d.mentions,d.id,{topic:d.topic,sourceId:d.sourceId,stillAuthorized:()=>{try{validateDraft(d);return privateOwner(ctx)&&groupOwner({scope:{app,chat:d.group,type:'group',topic:d.topic},owner:true,senderType:'user',senderId:d.owner,sourceId:d.sourceId})&&(!d.delegation||authorizeDelegated(d)===true)&&authorizeMentions(d)===true}catch{return false}}}):await sendGroup(d.group,d.content,d.id,{topic:d.topic,sourceId:d.sourceId});if(!receipt?.message_id||receipt.deliveryVerified!==true)throw Error('群消息回执未验证');d.status='sent';d.messageId=receipt.message_id;store.save();return {sent:true,id};}catch{d.status='uncertain';store.save();throw Error(d.kind==='reminder_cancel'?'提醒取消状态未确认，请先核对':d.kind==='document_image'?'文档插图状态未确认，请先核对，勿重复插入':d.kind==='archive'?'图片归档状态未确认，请先核对，勿重复上传':d.kind==='document_create'?'文档创建状态未确认，请先核对，勿重复创建':d.kind==='document'?'文档追加状态未确认，请先核对，勿重复写入':d.kind==='schedule'?'定时任务创建状态未确认，请先核对，勿重复创建':'群消息发送状态未确认，请先核对，勿重复发送');}
   }

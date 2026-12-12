@@ -28,9 +28,18 @@ export function validate(c){
  if(c.policies.group.allowAllDocuments)throw Error('群聊飞书资源须使用白名单');
  if(c.groupSandbox!==undefined){const b=c.groupSandbox;if(!b||!['container','restricted'].includes(b.mode)||typeof b.image!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9._/:@-]{0,199}$/.test(b.image)||typeof b.dockerHost!=='string'||b.dockerHost.length>500||/[\r\n\0]/.test(b.dockerHost)||(b.colimaProfile!==undefined&&(typeof b.colimaProfile!=='string'||(b.colimaProfile!==''&&!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(b.colimaProfile))))||(b.proxyBridge!==undefined&&typeof b.proxyBridge!=='boolean')||(b.proxyBridge===true&&!b.colimaProfile))throw Error('群隔离运行配置无效');}
  if(c.groupAccessDefault!==undefined&&!['owner','all'].includes(c.groupAccessDefault))throw Error('群聊默认成员权限无效');
- if(c.groupAccess!==undefined){if(!Array.isArray(c.groupAccess))throw Error('群聊权限配置无效');const groups=new Set();for(const g of c.groupAccess){
+ if(c.groupAccess!==undefined){if(!Array.isArray(c.groupAccess))throw Error('群聊权限配置无效');const groups=new Set(),groupAliases=new Set();for(const g of c.groupAccess){
   const key=JSON.stringify([g?.app,g?.chat]);if(!g||!ids.has(g.app)||typeof g.chat!=='string'||!g.chat||g.chat.length>200||groups.has(key)||!['owner','all','allowlist'].includes(g.membersMode))throw Error('群聊权限配置无效');groups.add(key);
   for(const field of ['admins','members','bots'])if(!Array.isArray(g[field])||g[field].some(x=>typeof x!=='string'||!x||x.length>200)||new Set(g[field]).size!==g[field].length)throw Error('群成员授权列表无效');
+  if(g.groupAliases!==undefined){
+   if(!Array.isArray(g.groupAliases)||g.groupAliases.length>30)throw Error('每群最多设置 30 个群别名');
+   for(const alias of g.groupAliases){
+    if(typeof alias!=='string'||!alias||alias!==alias.trim()||alias.length>100||/[<>\x00-\x1f\x7f]/.test(alias)||/^oc_/i.test(alias))throw Error('群别名无效');
+    const key=JSON.stringify([g.app,alias.toLowerCase()]);
+    if(groupAliases.has(key))throw Error('同一应用的群别名不能重复');
+    groupAliases.add(key);
+   }
+  }
   if(g.mentionTargets!==undefined)validateMentionDirectory(g.mentionTargets);
   for(const field of ['background','preferences'])if(g[field]!==undefined&&(typeof g[field]!=='string'||g[field].length>20000))throw Error('群背景或偏好无效');
   if(g.workspaceDirectory!==undefined&&(typeof g.workspaceDirectory!=='string'||!path.isAbsolute(g.workspaceDirectory)||path.normalize(g.workspaceDirectory)!==g.workspaceDirectory||g.workspaceDirectory===path.parse(g.workspaceDirectory).root||/[\r\n\0]/.test(g.workspaceDirectory)))throw Error('群工作目录无效');
