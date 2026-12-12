@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import {admitBot,defaultBotMessages} from './bot-access.mjs';
 import {localDate} from './private-day-history.mjs';
 import {mentionTargets} from './mentions.mjs';
-import {resolveIncomingMentions} from './incoming-mentions.mjs';
+import {resolveIncomingMentions,hasMentionKey,removeMentionKey} from './incoming-mentions.mjs';
 
 export function splitText(text, limit = 6000) {
   const parts = [];
@@ -113,7 +113,7 @@ export class Bot {
     const {message:m,sender}=event,user=sender.sender_id.open_id;
     const key=conversationKey(m,user);
     let command='';try{command=JSON.parse(m.content).text||'';}catch{}
-    for(const mention of m.mentions||[])if(mention.id?.open_id===this.botOpenId&&mention.key)command=command.split(mention.key).join('');
+    for(const mention of m.mentions||[])if(mention.id?.open_id===this.botOpenId&&mention.key)command=removeMentionKey(command,mention.key);
     command=command.trim();
     const control=['/help','帮助','/ping','/status','查看进度','/stop','停止任务','/new','新建会话'].includes(command);
     let work;
@@ -155,7 +155,7 @@ export class Bot {
     let text = '';
     try { text = JSON.parse(m.content).text?.trim() ?? ''; } catch { /* Invalid input */ }
     for (const mention of m.mentions ?? []) {
-      if (mention.id?.open_id === this.botOpenId && mention.key) text = text.split(mention.key).join('');
+      if (mention.id?.open_id === this.botOpenId && mention.key) text = removeMentionKey(text,mention.key);
     }
     text = text.trim();
     if(isBot && (text.startsWith('/') || ['停止任务','新建会话','查看进度','帮助'].includes(text)))return;
@@ -276,7 +276,7 @@ export class Bot {
       catch (error) { this.log('sender_lookup_failed', { error: error.message }); }
       const senderInfo = { id: user, name: name || (isBot ? '其他智能体' : '未获取姓名的成员'), type: isBot ? 'bot' : 'user', owner, ...(role?{groupRole:role}:{}) };
       let knownMentions=m.chat_type==='group'&&!isBot?this.groupMentionTargets(m.chat_id):[];
-      if(m.chat_type==='group'&&!isBot&&this.resolveUnknownGroupMentions){const knownIds=new Set(knownMentions.map(x=>x.id)),unknown=[...new Set((m.mentions||[]).filter(x=>x?.id?.open_id!==this.botOpenId&&/^ou_[A-Za-z0-9]+$/.test(x?.id?.open_id||'')&&typeof x.key==='string'&&currentMessageText.includes(x.key)&&!knownIds.has(x.id.open_id)&&(x.mentioned_type===undefined||x.mentioned_type==='user')).map(x=>x.id.open_id))].slice(0,10);if(unknown.length){try{const resolved=await this.resolveUnknownGroupMentions(m.chat_id,unknown,()=>{try{checkDeliveryAccess();return !controller.signal.aborted}catch{return false}});checkDeliveryAccess();controller.signal.throwIfAborted();const latest=this.groupMentionTargets(m.chat_id),ids=new Set(latest.map(x=>x.id));this.store.data.mentionDirectory??={};const directory=this.store.data.mentionDirectory[m.chat_id]??={};for(const target of resolved)if(unknown.includes(target.id)&&target.type==='user'&&!ids.has(target.id))directory[target.id]=target;this.store.save();knownMentions=this.groupMentionTargets(m.chat_id)}catch(error){checkDeliveryAccess();controller.signal.throwIfAborted();this.log('mention_resolution_failed',{chatId:m.chat_id});}}}
+      if(m.chat_type==='group'&&!isBot&&this.resolveUnknownGroupMentions){const knownIds=new Set(knownMentions.map(x=>x.id)),unknown=[...new Set((m.mentions||[]).filter(x=>x?.id?.open_id!==this.botOpenId&&/^ou_[A-Za-z0-9]+$/.test(x?.id?.open_id||'')&&typeof x.key==='string'&&hasMentionKey(currentMessageText,x.key)&&!knownIds.has(x.id.open_id)&&(x.mentioned_type===undefined||x.mentioned_type==='user')).map(x=>x.id.open_id))].slice(0,10);if(unknown.length){try{const resolved=await this.resolveUnknownGroupMentions(m.chat_id,unknown,()=>{try{checkDeliveryAccess();return !controller.signal.aborted}catch{return false}});checkDeliveryAccess();controller.signal.throwIfAborted();const latest=this.groupMentionTargets(m.chat_id),ids=new Set(latest.map(x=>x.id));this.store.data.mentionDirectory??={};const directory=this.store.data.mentionDirectory[m.chat_id]??={};for(const target of resolved)if(unknown.includes(target.id)&&target.type==='user'&&!ids.has(target.id))directory[target.id]=target;this.store.save();knownMentions=this.groupMentionTargets(m.chat_id)}catch(error){checkDeliveryAccess();controller.signal.throwIfAborted();this.log('mention_resolution_failed',{chatId:m.chat_id});}}}
       const incomingMentions=m.chat_type==='group'&&!isBot?resolveIncomingMentions({text:currentMessageText,mentions:m.mentions||[],targets:knownMentions,botOpenId:this.botOpenId}):[];
       const history = this.store.data.history[key] || [];const promptHistory=context.groupHistoryLoaded?[]:history;
       checkDeliveryAccess();
@@ -285,7 +285,7 @@ export class Bot {
         originalText:text,memoryQuery:historyText,
         taskContext:(this.store.data.taskRecords[key]||[]).filter(r=>r.id!==job.id).slice(-3).map(formatTask),
         sender: senderInfo, chatType: m.chat_type, history: promptHistory.slice(-this.historyLimit()),quotedText:context.quotedText,
-        messageId:m.message_id,explicitMentionIds:incomingMentions.filter(x=>x.type==='user').map(x=>x.id),explicitMentionTargetIds:incomingMentions.map(x=>x.id),explicitMentionRefs:incomingMentions.map(({key,name,type})=>({key,name,type})),messageCreatedAt:Number(m.create_time)||Date.now(),chatId: m.chat_id, topicId:m.thread_id||'',replyToMessageId:m.thread_id?m.message_id:'', images: prepared.images,
+        messageId:m.message_id,explicitMentionIds:[...new Set(incomingMentions.filter(x=>x.type==='user').map(x=>x.id))],explicitMentionTargetIds:[...new Set(incomingMentions.map(x=>x.id))],explicitMentionRefs:incomingMentions.map(({key,name,type})=>({key,name,type})),messageCreatedAt:Number(m.create_time)||Date.now(),chatId: m.chat_id, topicId:m.thread_id||'',replyToMessageId:m.thread_id?m.message_id:'', images: prepared.images,
         threadId: restoreDay?undefined:this.store.data.threads[key], signal: controller.signal,verifyAccess:checkDeliveryAccess,
         restorePrivateDay:dayEnabled?async()=>{const background=await this.loadPrivateDay(m,controller.signal,started,privateDay.timeZone);checkDeliveryAccess();return background;}:undefined,
         onTaskEvent:event=>{if(event?.status==='started')sideEffectRisk=true;recordOperation(job,event);this.store.save();if(event.kind==='request_plan')this.log('task_plan_updated',{chatId:m.chat_id,topicId:m.thread_id||'',messageId:m.message_id,stage:job.plan.steps.map(s=>s.id+':'+s.status).join('，')});},
