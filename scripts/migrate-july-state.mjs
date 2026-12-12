@@ -15,6 +15,15 @@ export function migrateJulyState({sourceRoot,destination,app='main'}){
  const statePath=path.join(privateDir,app,'state.json'),memoryPath=path.join(privateDir,'slo-memory.sqlite');if(fs.lstatSync(path.join(privateDir,app)).isSymbolicLink())throw Error('应用状态目录无效');noWal(memoryPath);const stateBytes=readSafe(statePath,50*1024*1024),database=readSafe(memoryPath,256*1024*1024),state=JSON.parse(stateBytes);
  if(state&&state.history===undefined)state.history={};if(state&&state.groups===undefined)state.groups=[];
  if(!state||!Array.isArray(state.users)||!state.users.length||state.users.some(x=>typeof x!=='string'||!x)||!state.threads||typeof state.threads!=='object'||!state.seen||typeof state.seen!=='object'||!state.jobs||typeof state.jobs!=='object'||!state.history||typeof state.history!=='object'||Array.isArray(state.history)||!Array.isArray(state.groups))throw Error('旧版状态结构不兼容');
+ if(state.ownerPrivateChats!==undefined&&(!state.ownerPrivateChats||typeof state.ownerPrivateChats!=='object'||Array.isArray(state.ownerPrivateChats)))throw Error('本人私聊绑定无效');
+ const bindings=Object.create(null);let restoredPrivateChats=0,ambiguousPrivateChats=0;
+ for(const user of state.users){
+  const existing=Object.hasOwn(state.ownerPrivateChats||{},user)?state.ownerPrivateChats[user]:null;
+  if(existing){if(typeof existing!=='string'||state.chats?.[existing]?.type!=='p2p')throw Error('本人私聊绑定与会话不一致');bindings[user]=existing;continue;}
+  const matches=Object.entries(state.chats||{}).filter(([chat,info])=>info?.type==='p2p'&&Array.isArray(state.history[user+':'+chat])&&state.history[user+':'+chat].some(e=>e?.sender?.id===user&&e.sender.type==='user'&&e.sender.owner===true));
+  if(matches.length===1){bindings[user]=matches[0][0];restoredPrivateChats++;}else if(matches.length>1)ambiguousPrivateChats++;
+ }
+ if(Object.keys(bindings).length)state.ownerPrivateChats=bindings;else delete state.ownerPrivateChats;
  const counts=dbInfo(database,app),threadsDiscarded=Object.keys(state.threads).length;state.threads={};let cardsAdjusted=0,interrupted=0;
  for(const card of Object.values(state.cards||{}))if(card?.status==='pending'&&card.input===true&&Array.isArray(card.choices)&&card.choices.length){card.legacyChoiceWithoutInput=true;cardsAdjusted++}
  for(const job of Object.values(state.jobs))if(job&&['running','delivering'].includes(job.status)){job.status='interrupted';job.progress='迁移前任务未完成，先核查已有交付再继续';interrupted++}
@@ -25,7 +34,7 @@ export function migrateJulyState({sourceRoot,destination,app='main'}){
  for(const task of Object.values(state.codexAppRetries||{}))if(task&&['pending','running'].includes(task.status)){task.status='needs_review';task.reason='迁移后的状态需要先核对';delete task.reviewNotifiedAt;}
  stopped(source);noWal(memoryPath);if(hash(readSafe(statePath,50*1024*1024))!==hash(stateBytes)||hash(readSafe(memoryPath,256*1024*1024))!==hash(database))throw Error('源状态在迁移期间发生变化');noWal(memoryPath);
  fs.mkdirSync(dest,{mode:0o700});const target=path.join(dest,'.private',app);fs.mkdirSync(target,{recursive:true,mode:0o700});const migratedState=Buffer.from(JSON.stringify(state,null,2)+'\n');fs.writeFileSync(path.join(target,'state.json'),migratedState,{flag:'wx',mode:0o600});fs.writeFileSync(path.join(dest,'.private/slo-memory.sqlite'),database,{flag:'wx',mode:0o600});
- const manifest={format:'everbuddy-july-state-v1',app,sourceStateSha256:hash(stateBytes),migratedStateSha256:hash(migratedState),databaseSha256:hash(database),databaseRows:counts,threadsDiscarded,cardsAdjusted,interrupted,consistency:'operator-stopped-source',limitations:['不迁移配置、群策略或文件','旧任务恢复队列的历史未完成项需先核对，不会自动续跑','来源必须是停止写入的一致性备份']};fs.writeFileSync(path.join(dest,'migration-manifest.json'),JSON.stringify(manifest,null,2)+'\n',{flag:'wx',mode:0o600});return {destination:dest,databaseRows:counts,threadsDiscarded,cardsAdjusted,interrupted};
+ const manifest={format:'everbuddy-july-state-v1',app,sourceStateSha256:hash(stateBytes),migratedStateSha256:hash(migratedState),databaseSha256:hash(database),databaseRows:counts,threadsDiscarded,cardsAdjusted,interrupted,restoredPrivateChats,ambiguousPrivateChats,consistency:'operator-stopped-source',limitations:['不迁移配置、群策略或文件','旧任务恢复队列的历史未完成项需先核对，不会自动续跑','来源必须是停止写入的一致性备份']};fs.writeFileSync(path.join(dest,'migration-manifest.json'),JSON.stringify(manifest,null,2)+'\n',{flag:'wx',mode:0o600});return {destination:dest,databaseRows:counts,threadsDiscarded,cardsAdjusted,interrupted,restoredPrivateChats,ambiguousPrivateChats};
 }
 export function verifyJulyState(directory){
  const base=fs.realpathSync(directory),manifest=JSON.parse(readSafe(path.join(base,'migration-manifest.json'),1024*1024));if(manifest.format!=='everbuddy-july-state-v1'||typeof manifest.app!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(manifest.app)||!/^[a-f0-9]{64}$/.test(manifest.migratedStateSha256)||!/^[a-f0-9]{64}$/.test(manifest.databaseSha256))throw Error('迁移清单无效');
