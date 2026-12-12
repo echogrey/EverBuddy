@@ -134,12 +134,21 @@ async function connect(a){
  const appQuotaQueue=new CodexAppRetryQueue({store,inspect:async job=>{if(!store.data.users.includes(job.ownerId)||store.data.chats?.[job.chatId]?.type!=='p2p')return {kind:'review',reason:'本人私聊身份已变化'};return withClient(c=>inspectAppRecovery(c,job));},dispatch:(job,state)=>{if(!store.data.users.includes(job.ownerId)||store.data.chats?.[job.chatId]?.type!=='p2p')return {kind:'review',reason:'本人私聊身份已变化'};return resumeAppThread(job,state,{command:command()});},reconcileQuota:job=>withClient(c=>reconcileQuotaFailure(c,job)),notify:async(job,text)=>{if(!store.data.users.includes(job.ownerId)||store.data.chats?.[job.chatId]?.type!=='p2p')throw Error('本人私聊身份已变化');return send(job.chatId,'一个 Codex 会话：'+text,crypto.createHash('sha256').update('app-quota:'+job.id+':'+job.requestId+':'+job.status).digest('hex').slice(0,32));}});
  bot.appQuotaQueue=appQuotaQueue;bot.quotaQueue.afterTick=()=>appQuotaQueue.tick();
  const cards=new Cards({store,api,bot});
- const ws=new lark.WSClient({appId:creds.FEISHU_APP_ID,appSecret:creds.FEISHU_APP_SECRET,loggerLevel:lark.LoggerLevel.error});
- apps.set(a.id,{api,bot,store,agent,send,ws,cards,groupReviews,appQuotaQueue,botOpenId:identity.bot.open_id,name:identity.bot.app_name});await ws.start({eventDispatcher:new lark.EventDispatcher({}).register({'im.message.receive_v1':data=>bot.accept(data),'card.action.trigger':data=>cards.handle(data)})});bot.quotaQueue.start();log('app_connected',{app:a.id});
+ const connected=()=>{if(apps.get(a.id)?.ws===ws)log('app_connected',{app:a.id})};
+ const ws=new lark.WSClient({appId:creds.FEISHU_APP_ID,appSecret:creds.FEISHU_APP_SECRET,loggerLevel:lark.LoggerLevel.error,
+  onReady:connected,onReconnected:connected});
+ apps.set(a.id,{api,bot,store,agent,send,ws,cards,groupReviews,appQuotaQueue,botOpenId:identity.bot.open_id,name:identity.bot.app_name});
+ try{await ws.start({eventDispatcher:new lark.EventDispatcher({}).register({'im.message.receive_v1':data=>bot.accept(data),'card.action.trigger':data=>cards.handle(data)})});bot.quotaQueue.start();}
+ catch(error){apps.delete(a.id);ws.close({force:true});throw error;}
 }
 for(const a of loadConfig().apps.filter(a=>a.enabled)){try{await connect(a);}catch(error){log('app_connection_failed',{app:a.id,error:error.message});}}
 function knownChat(app,chat){return Boolean(app.store.data.chats?.[chat])||app.store.data.groups?.includes(chat)||Object.keys(app.store.data.history||{}).some(k=>k.endsWith(':'+chat));}
-const scheduler=new Scheduler({dir:privateDir,getJobs:()=>[...loadConfig().schedules,{id:'__companionship',enabled:true,type:'companionship-internal',cron:'* * * * *',timezone:'Asia/Shanghai'}],execute:async job=>{
+const scheduler=new Scheduler({dir:privateDir,
+ ready:job=>job.type==='companionship-internal'||(
+  apps.get(job.app)?.ws.getConnectionStatus().state==='connected'&&
+  loadConfig().apps.some(a=>a.id===job.app&&a.enabled)
+ ),
+ getJobs:()=>[...loadConfig().schedules,{id:'__companionship',enabled:true,type:'companionship-internal',cron:'* * * * *',timezone:'Asia/Shanghai'}],execute:async job=>{
  if(job.type==='companionship-internal'){syncLegacyProactiveContacts();await companionship.tick();return {reason:'主动相处检查完成'};}
  const a=apps.get(job.app);if(!a||!knownChat(a,job.chatId))throw Error('目标须为已授权、已有对话的应用与会话');
  if(job.chatSchedule&&!a.store.data.users.includes(job.chatSchedule.senderId))throw Error('任务创建者已无所有者授权');
