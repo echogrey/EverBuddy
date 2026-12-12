@@ -3,6 +3,7 @@ import {validTimeZone,validTimeZoneHistory} from './time-zone.mjs';
 import {validateCompanionship} from './companionship-config.mjs';
 import {validateVoice} from './voice-config.mjs';
 import {skillCatalog} from './buddy-skills.mjs';
+import {validateMentionDirectory} from './group-mention-directory.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -30,6 +31,7 @@ export function validate(c){
  if(c.groupAccess!==undefined){if(!Array.isArray(c.groupAccess))throw Error('群聊权限配置无效');const groups=new Set();for(const g of c.groupAccess){
   const key=JSON.stringify([g?.app,g?.chat]);if(!g||!ids.has(g.app)||typeof g.chat!=='string'||!g.chat||g.chat.length>200||groups.has(key)||!['owner','all','allowlist'].includes(g.membersMode))throw Error('群聊权限配置无效');groups.add(key);
   for(const field of ['admins','members','bots'])if(!Array.isArray(g[field])||g[field].some(x=>typeof x!=='string'||!x||x.length>200)||new Set(g[field]).size!==g[field].length)throw Error('群成员授权列表无效');
+  if(g.mentionTargets!==undefined)validateMentionDirectory(g.mentionTargets);
   for(const field of ['background','preferences'])if(g[field]!==undefined&&(typeof g[field]!=='string'||g[field].length>20000))throw Error('群背景或偏好无效');
   if(g.workspaceDirectory!==undefined&&(typeof g.workspaceDirectory!=='string'||!path.isAbsolute(g.workspaceDirectory)||path.normalize(g.workspaceDirectory)!==g.workspaceDirectory||g.workspaceDirectory===path.parse(g.workspaceDirectory).root||/[\r\n\0]/.test(g.workspaceDirectory)))throw Error('群工作目录无效');
   if(g.contextFiles!==undefined&&(!Array.isArray(g.contextFiles)||g.contextFiles.length>20||g.contextFiles.some(p=>typeof p!=='string'||!path.isAbsolute(p)||p.length>4096||/[\r\n\0]/.test(p))||new Set(g.contextFiles).size!==g.contextFiles.length))throw Error('群上下文文件配置无效');
