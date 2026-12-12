@@ -61,7 +61,7 @@ if(planning){
 if(!scheduled&&process.env.BUDDY_CHAT_TYPE==='p2p'&&process.env.BUDDY_OWNER==='true'&&process.env.BUDDY_SENDER_TYPE==='user'&&process.env.BUDDY_MEMORY_CONTEXT&&process.env.BUDDY_BROKER_TOKEN){
  const privateReview=async(action,args={})=>{const r=await fetch('http://127.0.0.1:'+(process.env.BUDDY_CENTER_PORT||config.port)+'/internal/private-group-review',{method:'POST',headers:{'Content-Type':'application/json','X-Buddy-Capability':process.env.BUDDY_BROKER_TOKEN},body:JSON.stringify({context:process.env.BUDDY_MEMORY_CONTEXT,action,...args}),signal:AbortSignal.timeout(30000)});const value=await r.json();if(!r.ok)throw Error(value.error);return value;};
  tool('list_owner_groups','列出本人可指定的已登记群，供私聊中明确选择目标；不读取群消息。',{},()=>privateReview('list'),true);
- tool('list_group_task_status','本人明确指定群并询问任务状态时，查询该群本实例近期任务、交付核验状态及本人的群审核记录；图片和提醒的状态分别判断，缺少记录不代表未发生。',{group:z.string().min(1).max(200)},a=>privateReview('recent_tasks',a),true);
+ tool('list_group_task_status','本人私聊询问群任务状态时查询本人已授权群；指定群时只查该群，不指定时汇总已授权群。历史回复不是送达证明，缺少记录不代表未发生。',{group:z.string().max(200).default('')},a=>privateReview('recent_tasks',a),true);
  tool('list_pending_group_reviews','列出本人私聊中的待确认及状态不明的群审核编号、目标群和类型；状态不明须人工核查，不发送或批准。',{},()=>privateReview('list_pending'),true);
  tool('revise_group_review','本人明确要求把待审核文字改成指定完整原文时使用；多份时先列出并要求指定编号，修改后重新私聊预览，确认前不发群。',{id:z.string().max(16).default(''),content:z.string().min(1).max(12000)},a=>privateReview('revise',a));
  tool('send_group_message','仅本人私聊中明确要求直接发送且明确指定唯一目标群时使用；先列出群，回执验证后才称已发送。要求先审核时不要调用。',{group:z.string().min(1).max(200),content:z.string().min(1).max(12000)},a=>privateReview('send_direct',a));
