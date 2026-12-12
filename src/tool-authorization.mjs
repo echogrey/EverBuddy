@@ -16,6 +16,7 @@ export function authorizeTool(config,context,name,args={}){
  if(name==='read_conversation_image'&&(chatType!=='group'||scheduled||senderType!=='user'||!owner||role!=='owner'))throw Error('仅本群本人可以读取历史图片');
  if(['get_group_profile','update_group_profile'].includes(name)&&(chatType!=='group'||scheduled))throw Error('仅当前群可管理群配置');
  if(['prepare_group_document_create_review','prepare_group_review','prepare_group_card_review','prepare_group_review_composite','prepare_group_document_review','prepare_group_document_image_review','prepare_group_archive_review','prepare_owner_source_review','prepare_group_image_review','prepare_group_schedule_review','prepare_group_reminder_cancel_review','prepare_group_image_cancel_review','prepare_group_image_schedule_review'].includes(name)&&(chatType!=='group'||scheduled||senderType!=='user'||!owner||role!=='owner'))throw Error('仅本群所有者可以请求私聊审核');
+ if(name==='prepare_delegated_reminder_cancel_review'){if(chatType!=='group'||scheduled||senderType!=='user'||owner||role!=='admin')throw Error('仅获准群管理员可以请求审核');authorizeTool(config,context,'cancel_reminder');}
  if(name==='prepare_group_image_cancel_review'){authorizeTool(config,context,'cancel_reminder');authorizeTool(config,context,'generate_and_send_image');}
  if(name==='prepare_group_reminder_cancel_review')authorizeTool(config,context,'cancel_reminder');
  if(name==='prepare_group_image_schedule_review'){authorizeTool(config,context,'generate_and_send_image');authorizeTool(config,context,'create_scheduled_task');}
