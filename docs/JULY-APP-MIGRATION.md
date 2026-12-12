@@ -2,6 +2,8 @@
 
 `scripts/prepare-july-app.mjs` 可将旧版同 ID 应用转换成新配置中的**禁用**应用，不读取或复制密钥，不连接飞书，也不启动服务。草案只覆盖指定目标应用条目，其余目标配置保留。目标条目必须已存在且禁用；尚不支持的凭证来源会拒绝自动转换。
 
+如已核对机器人互聊的白名单、轮次、冷却及回复前判断开关，可在输入 JSON 中显式指定 `"importBotPolicy": true`，将旧全局互聊策略复制到禁用草案并记录来源摘要；缺省时保留目标原策略。该开关会覆盖目标草案的全局互聊策略，多个应用共用时应先核对影响；不能把禁用草案当作已经启用或验收。
+
 输入是受保护的本地 JSON，包含 `sourceConfigPath`、`targetConfigPath`（绝对路径）、`appId`；若旧应用使用系统安全存储，还需提供本机明确核验的 `keychainMapping`，含 `expectedSourceDigest`、`service`、`account`。摘要可通过模块 `inspectJulyApp(sourceConfig, appId)` 对旧应用只读计算。草案仍包含应用标识和本机来源配置，必须保存在私有位置，不提交公开仓库。工具不会迁移安全存储条目，也不会确认新机器有权限读取它。
 
 ```sh
