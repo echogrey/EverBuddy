@@ -406,12 +406,13 @@ export function createGroupReviewQueue({store,app,privateChatFor,authorizeGroup,
    }));
    if(!matches.length&&!explicit)return null;
    if(matches.length!==1)throw Error('目标群名称不明确，请使用审核编号');
-   const selected=initial.filter(d=>d.group===matches[0].id);
-   if(!selected.length&&!explicit)return null;
-   if(selected.length!==1||selected[0].kind&&selected[0].kind!=='image')throw Error('该群审核内容不唯一或包含其他操作，请使用审核编号');
+   const selected=Object.values(reviews()).filter(d=>d.app===app&&d.owner===ctx.senderId&&d.privateChat===ctx.scope.chat&&d.group===matches[0].id&&now()-d.createdAt<=86400000).sort((a,b)=>b.createdAt-a.createdAt);
+   if(!selected.some(d=>d.status==='pending')&&!explicit)return null;
+   const draft=latestSingleGroupReview(selected);
+   if(!draft||draft.kind&&draft.kind!=='image')throw Error('该群审核内容不唯一或包含其他操作，请使用审核编号');
    const latest=await directory();
    if(!stillValid()||digest(latest)!==digest(names)||!privateOwner(ctx)||digest(snapshot())!==before)throw Error('群名称、审核稿或授权已变化，请重新确认');
-   return this.approve({...ctx,originalText:'确认发送 '+selected[0].id},selected[0].id);
+   return this.approve({...ctx,originalText:'确认发送 '+draft.id},draft.id);
   },
   async approveReferenced(ctx){
    if(!privateOwner(ctx)||!/^(?:可以|好的|好|确认|同意|对)[。！!\s]*$/.test(String(ctx.originalText||'').trim())||!ctx.replyTo)throw Error('请明确回复审核预览');
