@@ -53,7 +53,7 @@ test('target buffers new events and opens only after ordered handoff',t=>{
  const accepted=[],gate=createHandoffTargetGate({bufferDir,journalDir,app:'main',authorize:()=>true,accept:e=>accepted.push(e.message.message_id),handleCard:()=>({normal:true})});
  const event=(id,time)=>({message:{message_id:id,chat_id:'oc_chat',create_time:String(time)},sender:{sender_id:{open_id:'ou_user'}}});gate.message(event('om_first',100));gate.message(event('om_second',200));
  assert.equal(gate.paused,true);assert.match(gate.card({}).toast.content,/稍后/);assert.throws(()=>gate.resume(),/不能打开/);assert.throws(()=>gate.attempt('om_second'),/顺序/);
- gate.attempt('om_first');gate.attempt('om_second');assert.deepEqual(accepted,['om_first','om_second']);assert.deepEqual(gate.resume(),{paused:false});gate.message(event('om_after',300));assert.deepEqual(accepted,['om_first','om_second','om_after']);assert.deepEqual(gate.card({}),{normal:true});
+ gate.attempt('om_first');gate.attempt('om_second');assert.deepEqual(accepted,['om_first','om_second']);assert.throws(()=>gate.resume(),/待核查/);gate.resolve('om_first',{outcome:'handled',evidence:'reply:om_reply1'});gate.resolve('om_second',{outcome:'not_required',evidence:'review:2'});assert.deepEqual(gate.resume(),{paused:false});gate.message(event('om_after',300));assert.deepEqual(accepted,['om_first','om_second','om_after']);assert.deepEqual(gate.card({}),{normal:true});
 });
 test('target refuses ambiguous or late earlier events instead of inventing an order',t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'target-order-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const bufferDir=path.join(root,'buffer'),journalDir=path.join(root,'journal');fs.mkdirSync(journalDir,{mode:0o700});createCutoverBuffer(bufferDir);
@@ -64,6 +64,16 @@ test('target stays paused after restart and blocks on uncertain invocation',t=>{
  const f=fixture(t),args={bufferDir:f.bufferDir,journalDir:f.journalDir,app:'main',authorize:()=>true,accept:()=>{throw Error('unknown outcome')},handleCard:()=>({})};
  const first=createHandoffTargetGate(args);assert.throws(()=>first.attempt('om_one'),/unknown outcome/);const restarted=createHandoffTargetGate({...args,accept:()=>assert.fail('must not retry')});
  assert.equal(restarted.paused,true);assert.equal(restarted.list()[0].state,'uncertain');assert.throws(()=>restarted.resume(),/不能打开/);assert.throws(()=>restarted.attempt('om_one'),/不能自动重试/);
+});
+test('a returned handler is not completion and restart still requires evidence',t=>{
+ const f=fixture(t),args={bufferDir:f.bufferDir,journalDir:f.journalDir,app:'main',authorize:()=>true,accept:()=>{},handleCard:()=>({})};const first=createHandoffTargetGate(args);first.attempt('om_one');
+ const restarted=createHandoffTargetGate(args);assert.equal(restarted.list()[0].state,'invoked');assert.throws(()=>restarted.resume(),/待核查/);assert.throws(()=>restarted.resolve('om_one',{outcome:'handled',evidence:''}),/证据/);
+ restarted.resolve('om_one',{outcome:'handled',evidence:'reply:om_verified'});assert.equal(restarted.list()[0].state,'resolved');assert.equal(restarted.resume().paused,false);
+});
+test('after opening, lost consumer lease blocks messages and card actions',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'target-lease-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const bufferDir=path.join(root,'buffer'),journalDir=path.join(root,'journal');fs.mkdirSync(journalDir,{mode:0o700});createCutoverBuffer(bufferDir);let held=true;const accepted=[];
+ const gate=createHandoffTargetGate({bufferDir,journalDir,app:'main',authorize:()=>held,continueServing:()=>held,accept:e=>accepted.push(e),handleCard:()=>({normal:true})});gate.resume();held=false;
+ assert.throws(()=>gate.message({}),/共享锁/);assert.match(gate.card({}).toast.content,/稍后/);assert.deepEqual(accepted,[]);
 });
 test('Feishu SDK dispatcher delivers the real event envelope to the paused target gate',async t=>{
  const lark=await import('@larksuiteoapi/node-sdk'),root=fs.mkdtempSync(path.join(os.tmpdir(),'sdk-target-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const bufferDir=path.join(root,'buffer'),journalDir=path.join(root,'journal');fs.mkdirSync(journalDir,{mode:0o700});createCutoverBuffer(bufferDir);const accepted=[];

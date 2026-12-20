@@ -24,13 +24,13 @@ export function openCutoverHandoff({bufferDir,journalDir,app,authorize}){
  const dir=fs.realpathSync(journalDir),bufferReal=fs.realpathSync(bufferDir);
  if(dir===bufferReal||dir.startsWith(bufferReal+path.sep)||bufferReal.startsWith(dir+path.sep))throw Error('交接目录须独立于消息缓冲');
  const key=e=>hash(e.app+'\0'+e.event.message.message_id);
- const entries=()=>{const list=buffer.list();if(list.some(e=>e.app!==app))throw Error('缓冲包含其他应用');const allowed=new Set(list.flatMap(e=>[key(e)+'.attempt.json',key(e)+'.returned.json']));if(fs.readdirSync(dir).some(name=>!allowed.has(name)))throw Error('交接目录含未知记录');return list};
+ const entries=()=>{const list=buffer.list();if(list.some(e=>e.app!==app))throw Error('缓冲包含其他应用');const allowed=new Set(list.flatMap(e=>[key(e)+'.attempt.json',key(e)+'.returned.json',key(e)+'.resolved.json']));if(fs.readdirSync(dir).some(name=>!allowed.has(name)))throw Error('交接目录含未知记录');return list};
  function state(entry){
   const k=key(entry),started=path.join(dir,k+'.attempt.json'),returned=path.join(dir,k+'.returned.json');
-  let a,b;try{a=read(started)}catch(e){if(e.code!=='ENOENT')throw e}try{b=read(returned)}catch(e){if(e.code!=='ENOENT')throw e}
+  const resolved=path.join(dir,k+'.resolved.json');let a,b,c;try{a=read(started)}catch(e){if(e.code!=='ENOENT')throw e}try{b=read(returned)}catch(e){if(e.code!=='ENOENT')throw e}try{c=read(resolved)}catch(e){if(e.code!=='ENOENT')throw e}
   const valid=x=>x?.format==='everbuddy-handoff-v1'&&x.app===app&&x.messageId===entry.event.message.message_id&&x.digest===entry.digest;
-  if((a&&!valid(a))||(b&&!valid(b))||(b&&!a))throw Error('交接记录与消息不一致');
-  return b?'invoked':a?'uncertain':'not_attempted';
+  if((a&&!valid(a))||(b&&!valid(b))||(c&&(!valid(c)||!['handled','not_required'].includes(c.outcome)||typeof c.evidence!=='string'||!/^[A-Za-z0-9:_.-]{1,200}$/.test(c.evidence)))||((b||c)&&!a))throw Error('交接记录与消息不一致');
+  return c?'resolved':b?'invoked':a?'uncertain':'not_attempted';
  }
  return {
   list(){return entries().map(e=>({messageId:e.event.message.message_id,chatId:e.event.message.chat_id,state:state(e)}));},
@@ -45,32 +45,39 @@ export function openCutoverHandoff({bufferDir,journalDir,app,authorize}){
    writeExclusive(path.join(dir,k+'.returned.json'),record);
    return {invoked:true,completed:false};
   },
+  resolve(messageId,{outcome,evidence}={}){
+   if(authorize()!==true||!['handled','not_required'].includes(outcome)||typeof evidence!=='string'||!/^[A-Za-z0-9:_.-]{1,200}$/.test(evidence))throw Error('处理证据或授权无效');
+   const matches=entries().filter(e=>e.event.message.message_id===messageId);if(matches.length!==1)throw Error('缓冲消息不唯一');const entry=matches[0],current=state(entry);
+   if(!['uncertain','invoked'].includes(current))throw Error('消息没有待核查的交接尝试');
+   if(authorize()!==true)throw Error('交接授权已变化');const record={format:'everbuddy-handoff-v1',app,messageId,digest:entry.digest,outcome,evidence};writeExclusive(path.join(dir,key(entry)+'.resolved.json'),record);return {resolved:true};
+  },
  };
 }
 
 // A process started in handoff mode always starts paused, including after a
 // restart. The caller must retain that mode until transition is verified.
-export function createHandoffTargetGate({bufferDir,journalDir,app,authorize,accept,handleCard}){
- if(typeof accept!=='function'||typeof handleCard!=='function')throw Error('接收入口无效');
+export function createHandoffTargetGate({bufferDir,journalDir,app,authorize,continueServing=authorize,accept,handleCard}){
+ if(typeof accept!=='function'||typeof handleCard!=='function'||typeof continueServing!=='function')throw Error('接收入口无效');
  const buffer=openCutoverBuffer(bufferDir),handoff=openCutoverHandoff({bufferDir,journalDir,app,authorize});let paused=true;
  function ordered(){
   const events=buffer.list(),states=new Map(handoff.list().map(x=>[x.messageId,x.state])),groups=new Map();
   for(const entry of events){const m=entry.event.message,group=groups.get(m.chat_id)||[];group.push({id:m.message_id,time:Number(m.create_time),state:states.get(m.message_id)});groups.set(m.chat_id,group)}
   for(const group of groups.values())if(group.length>1){
    if(group.some(x=>!Number.isSafeInteger(x.time)||x.time<=0)||new Set(group.map(x=>x.time)).size!==group.length)throw Error('同一会话消息顺序不明确，须人工核查');
-   group.sort((a,b)=>a.time-b.time);let pending=false;for(const item of group){if(item.state!=='invoked')pending=true;else if(pending)throw Error('同一会话出现较早未交接消息，须人工核查')}
+   group.sort((a,b)=>a.time-b.time);let pending=false;for(const item of group){if(!['invoked','resolved'].includes(item.state))pending=true;else if(pending)throw Error('同一会话出现较早未交接消息，须人工核查')}
   }
   return groups;
  }
  return {
   get paused(){return paused},
-  message(event){if(paused){buffer.capture(app,event);return}return accept(event)},
-  card(event){return paused?{toast:{type:'info',content:'服务正在切换，请稍后重新操作。'}}:handleCard(event)},
+  message(event){if(paused){buffer.capture(app,event);return}if(continueServing()!==true)throw Error('共享锁不可核验，暂不接收消息');return accept(event)},
+  card(event){return paused||continueServing()!==true?{toast:{type:'info',content:'服务正在切换，请稍后重新操作。'}}:handleCard(event)},
   list(){return handoff.list()},
-  attempt(messageId){if(!paused)throw Error('接收门已打开');const groups=ordered(),group=[...groups.values()].find(items=>items.some(x=>x.id===messageId));if(!group||group.find(x=>x.state!=='invoked')?.id!==messageId)throw Error('请先核查并按会话顺序交接');return handoff.attempt(messageId,accept)},
+  attempt(messageId){if(!paused)throw Error('接收门已打开');const groups=ordered(),group=[...groups.values()].find(items=>items.some(x=>x.id===messageId));if(!group||group.find(x=>!['invoked','resolved'].includes(x.state))?.id!==messageId)throw Error('请先核查并按会话顺序交接');return handoff.attempt(messageId,accept)},
+  resolve(messageId,proof){if(!paused)throw Error('接收门已打开');ordered();return handoff.resolve(messageId,proof)},
   resume(){
    if(!paused||authorize()!==true)throw Error('交接状态或授权不可核验');
-   ordered();const pending=handoff.list().filter(e=>e.state!=='invoked');if(pending.length)throw Error('还有未交接或待核查消息，不能打开接收门');
+   ordered();const pending=handoff.list().filter(e=>e.state!=='resolved');if(pending.length)throw Error('还有未交接或待核查消息，不能打开接收门');
    if(authorize()!==true)throw Error('交接授权已变化');paused=false;return {paused:false};
   },
  };

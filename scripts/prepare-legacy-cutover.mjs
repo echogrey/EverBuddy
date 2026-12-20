@@ -63,6 +63,8 @@ export function verifyLegacyCutover(stage){
  const required=['original/main.mjs','original/center.mjs','patched/main.mjs','patched/center.mjs','patched/cutover-buffer.mjs','patched/legacy-cutover-controller.mjs','patched/service-lock.mjs'];if(JSON.stringify(Object.keys(manifest.files).sort())!==JSON.stringify([...required].sort()))throw Error('切换草案文件不完整');
  if(manifest.targetLock?.legacyRoot!==manifest.sourceRoot||manifest.targetLock?.expectedPatchedMain!==manifest.files['patched/main.mjs'])throw Error('目标共享锁配置不一致');
  for(const name of required)if(hash(read(path.join(base,name)))!==manifest.files[name])throw Error('切换草案校验失败');
+ for(const name of ['cutover-buffer.mjs','legacy-cutover-controller.mjs','service-lock.mjs'])if(manifest.files['patched/'+name]!==hash(read(path.join(project,'src',name))))throw Error('新版适配组件已变化，请重新准备');
+ if(manifest.files['patched/main.mjs']!==hash(Buffer.from(patchMain(read(path.join(base,'original/main.mjs')).toString('utf8'))))||manifest.files['patched/center.mjs']!==hash(Buffer.from(patchCenter(read(path.join(base,'original/center.mjs')).toString('utf8')))))throw Error('切换入口适配已变化，请重新准备');
  const current=inspectLegacyCutover(manifest.sourceRoot);if(current.main!==manifest.sourceHashes.main||current.center!==manifest.sourceHashes.center||current.tree!==manifest.sourceHashes.tree)throw Error('旧程序已变化，请重新准备');
  return {verified:true,productionChanged:false};
 }

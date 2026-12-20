@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import {inspectLegacyCutover,prepareLegacyCutover,verifyLegacyCutover} from '../scripts/prepare-legacy-cutover.mjs';
 
 const main = `const lock=path.join(privateDir,'service.lock');if(fs.existsSync(lock)){const pid=Number(fs.readFileSync(lock));try{process.kill(pid,0);throw Error('Agent July 已运行');}catch(e){if(e.code!=='ESRCH')throw e;}}
@@ -50,4 +51,8 @@ test('detects changes in non-entry source modules and rejects symlinks',t=>{
  assert.throws(()=>prepareLegacyCutover(x),/不一致/);x.expected=inspectLegacyCutover(x.sourceRoot);prepareLegacyCutover(x);
  fs.writeFileSync(module,'version two');assert.throws(()=>verifyLegacyCutover(x.destination),/旧程序已变化/);
  fs.symlinkSync(module,path.join(x.sourceRoot,'src/link.mjs'));assert.throws(()=>inspectLegacyCutover(x.sourceRoot),/不安全链接/);
+});
+test('a rewritten manifest cannot make a different adapter match the current implementation',t=>{
+ const x=fixture(t);prepareLegacyCutover(x);const file=path.join(x.destination,'patched/main.mjs'),manifestFile=path.join(x.destination,'manifest.json');fs.appendFileSync(file,'changed');const manifest=JSON.parse(fs.readFileSync(manifestFile,'utf8'));manifest.files['patched/main.mjs']=crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');manifest.targetLock.expectedPatchedMain=manifest.files['patched/main.mjs'];fs.writeFileSync(manifestFile,JSON.stringify(manifest));
+ assert.throws(()=>verifyLegacyCutover(x.destination),/入口适配已变化/);
 });

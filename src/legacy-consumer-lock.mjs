@@ -20,5 +20,5 @@ export function acquireLegacyConsumerLock({legacyRoot,expectedPatchedMain}){
  const main=path.join(src,'main.mjs'),legacyLockModule=path.join(src,'service-lock.mjs'),currentLockModule=fileURLToPath(new URL('./service-lock.mjs',import.meta.url));
  const verify=()=>{if(dirs.some((dir,i)=>identify(dir)!==identities[i]))throw Error('旧服务目录已变化');if(sourceHash(main)!==expectedPatchedMain||sourceHash(legacyLockModule)!==sourceHash(currentLockModule))throw Error('旧服务适配入口或锁模块与已核验草案不一致')};verify();
  const release=acquireServiceLock(path.join(privateDir,'service.lock'));
- try{verify();return release}catch(error){release();throw error}
+ try{verify();const held=release.assertHeld;release.assertHeld=()=>{try{verify();return held()}catch{return false}};return release}catch(error){release();throw error}
 }
