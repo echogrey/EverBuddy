@@ -75,6 +75,12 @@ test('after opening, lost consumer lease blocks messages and card actions',t=>{
  const gate=createHandoffTargetGate({bufferDir,journalDir,app:'main',authorize:()=>held,continueServing:()=>held,accept:e=>accepted.push(e),handleCard:()=>({normal:true})});gate.resume();held=false;
  assert.throws(()=>gate.message({}),/共享锁/);assert.match(gate.card({}).toast.content,/稍后/);assert.deepEqual(accepted,[]);
 });
+test('opening is durably recorded before accepting unbuffered messages and survives restart',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'target-opened-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const bufferDir=path.join(root,'buffer'),journalDir=path.join(root,'journal');fs.mkdirSync(journalDir,{mode:0o700});createCutoverBuffer(bufferDir);
+ const args={bufferDir,journalDir,app:'main',authorize:()=>true,accept:()=>{},handleCard:()=>({})},gate=createHandoffTargetGate(args);
+ assert.equal(gate.wasOpened,false);gate.resume();assert.equal(gate.wasOpened,true);const restarted=createHandoffTargetGate(args);assert.equal(restarted.paused,true);assert.equal(restarted.wasOpened,true);assert.equal(restarted.resume().paused,false);
+ fs.writeFileSync(path.join(journalDir,'opened.json'),'{bad');assert.throws(()=>createHandoffTargetGate(args).resume());
+});
 test('Feishu SDK dispatcher delivers the real event envelope to the paused target gate',async t=>{
  const lark=await import('@larksuiteoapi/node-sdk'),root=fs.mkdtempSync(path.join(os.tmpdir(),'sdk-target-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const bufferDir=path.join(root,'buffer'),journalDir=path.join(root,'journal');fs.mkdirSync(journalDir,{mode:0o700});createCutoverBuffer(bufferDir);const accepted=[];
  const gate=createHandoffTargetGate({bufferDir,journalDir,app:'main',authorize:()=>true,accept:e=>accepted.push(e.message.message_id),handleCard:()=>({normal:true})});
