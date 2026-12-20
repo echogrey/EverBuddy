@@ -14,6 +14,7 @@ export function validate(c){
  if(!c||!c.persona||!c.policies||!Array.isArray(c.apps)||!Array.isArray(c.schedules))throw Error('配置结构不完整');
  if(c.schemaVersion!==undefined&&![1,2].includes(c.schemaVersion))throw Error('配置版本不受支持，请使用匹配版本或先执行升级');
  if(c.timezone!==undefined&&!validTimeZone(c.timezone))throw Error('默认时区无效');
+ if(c.cardChoiceInputMode!==undefined&&!['required','either'].includes(c.cardChoiceInputMode))throw Error('卡片输入模式无效');
  if(!Number.isInteger(c.historyLimit)||c.historyLimit<2||c.historyLimit>100)throw Error('上下文条数须为2至100');
  if(!Number.isInteger(c.port)||c.port<1024||c.port>65535)throw Error('端口须为1024至65535');
  if(c.inheritGlobalPersona!==undefined&&typeof c.inheritGlobalPersona!=='boolean')throw Error('基础人设继承开关须为布尔值');
