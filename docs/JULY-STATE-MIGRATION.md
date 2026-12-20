@@ -1,3 +1,5 @@
+> 🗂 **类型**：迁移参考 ｜ **归档策略**：长期保留
+
 # Agent July 会话与记忆迁移（开发版）
 
 `migrate-july-state.mjs` 针对与本项目数据库表结构相同的 Agent July 安装，将单个应用的会话状态和本地记忆数据库复制到全新隔离目录。它检查 SQLite 完整性、表结构与应用范围，保留历史、记忆和已处理消息记录；旧 Codex 线程不复用，运行中任务标记为中断并要求先核查已有交付。旧版尚未完成的混合选择/输入卡片会保留其原有选择回调行为。
@@ -32,6 +34,8 @@ node scripts/migrate-july-state.mjs verify /absolute/path/to/new-staging
 共享锁运行中失效时，新入站消息不被新版处理，卡片提示稍后重试；定时任务、主动相处与自动重试不会新启动。锁检查不能撤回已经启动的外部命令、网络请求或发送，结果仍须核对。退出切换模式、启用历史任务和额度重试之前，必须先完成所有证据核验及防重检查；单纯开门不会自动启用这些任务。
 
 切换模式的本机管理接口使用中心现有的来源和令牌校验。`/api/cutover` 的 `status` 返回各消息标识与状态；`attempt` 按会话顺序尝试指定 `messageId`；`resolve` 接收同一 `messageId`、`outcome`（`handled` 或 `not_required`）和只含字母、数字、冒号、点、下划线或短横线的 `evidence` 标识。仅在独立核实任务记录及实际送达、或确认该消息无需处理后才记录依据；`invoked` 不是完成。全部消息已核查且实际对账飞书断线窗口后，`resume` 还需显式 `reviewedDisconnectWindow: true`。这些声明不会被接口独立验证。切换模式下正常管理写入被阻止；开门也不启动调度或重试。目前从该模式退出、任务逐项启用及出现不明状态时的完整生产回退流程尚未验收，不应直接据此切换。
+
+在 macOS 上可运行 `python3 scripts/rehearse-july-cutover.py <旧程序绝对路径> <已校验草案目录>`，以独立临时目录、虚构身份、模拟飞书和禁用调度演练旧版关门、共享锁交接与新版开门。脚本会先验证草案属于当前旧源码，运行结束停止测试进程；不会连接真实飞书或修改生产目录。临时目录含源码副本和虚构测试数据，不含真实凭证或记忆，运行后由系统临时目录保留。当前演练会验证旧版回退时因缓冲非空而安全阻止，输出 `rollbackComplete: false`；它不是完整回退方案或真实环境验收。
 
 `scripts/prepare-legacy-cutover.mjs` 可为对应的旧程序生成独立的适配草案，不改写旧程序、不停止服务。先用 `node scripts/prepare-legacy-cutover.mjs inspect <旧程序绝对路径>` 获取入口文件和整个源码树的哈希；将完整输出作为 `expected`，与旧程序绝对路径 `sourceRoot` 一起写入私有 JSON 文件，再运行 `node scripts/prepare-legacy-cutover.mjs prepare <JSON 路径> <不存在的独立草案目录>`。生成后用 `node scripts/prepare-legacy-cutover.mjs verify <草案目录>` 检查草案文件和当前旧程序源码树是否仍与检查时一致。草案含原始和修改后的源码，应放在不上传的私有目录；如旧入口结构不匹配、文件发生变化或校验失败，须重新检查，不能强行安装。此工具只准备草案，不能代替生产部署、完整切换或回退验证。
 
