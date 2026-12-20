@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {createCutoverBuffer} from '../src/cutover-buffer.mjs';
+import {openCutoverHandoff} from '../src/cutover-handoff.mjs';
+
+function fixture(t){
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'handoff-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const bufferDir=path.join(root,'buffer'),journalDir=path.join(root,'journal');fs.mkdirSync(journalDir,{mode:0o700});const buffer=createCutoverBuffer(bufferDir);
+ const event={message:{message_id:'om_one',chat_id:'oc_chat',chat_type:'p2p',content:'{}'},sender:{sender_type:'user',sender_id:{open_id:'ou_user'}}};buffer.capture('main',event);
+ let authorized=true;const open=()=>openCutoverHandoff({bufferDir,journalDir,app:'main',authorize:()=>authorized});return {root,bufferDir,journalDir,buffer,event,open,revoke:()=>{authorized=false}};
+}
+test('records invocation without claiming task completion and refuses duplicate delivery after reopen',t=>{
+ const f=fixture(t),h=f.open(),called=[];assert.equal(h.list()[0].state,'not_attempted');
+ assert.deepEqual(h.attempt('om_one',e=>called.push(e.message.message_id)),{invoked:true,completed:false});
+ assert.deepEqual(called,['om_one']);assert.equal(f.open().list()[0].state,'invoked');assert.throws(()=>f.open().attempt('om_one',()=>{}),/不能自动重试/);
+});
+test('a crash or thrown handler remains uncertain and never automatically retries',t=>{
+ const f=fixture(t),h=f.open();assert.throws(()=>h.attempt('om_one',()=>{throw Error('crash')}),/crash/);
+ assert.equal(f.open().list()[0].state,'uncertain');assert.throws(()=>f.open().attempt('om_one',()=>{}),/不能自动重试/);
+});
+test('missing authorization or changed identity never dispatches',t=>{
+ const f=fixture(t),h=f.open();f.revoke();assert.throws(()=>h.attempt('om_one',()=>{}),/授权/);assert.equal(h.list()[0].state,'not_attempted');
+ assert.throws(()=>openCutoverHandoff({bufferDir:f.bufferDir,journalDir:f.journalDir,app:'other',authorize:()=>true}).list(),/其他应用/);
+});
+test('authorization loss after persistent attempt requires review',t=>{
+ const f=fixture(t);let checks=0;const h=openCutoverHandoff({bufferDir:f.bufferDir,journalDir:f.journalDir,app:'main',authorize:()=>++checks===1});
+ assert.throws(()=>h.attempt('om_one',()=>assert.fail('must not dispatch')),/授权已变化/);assert.equal(f.open().list()[0].state,'uncertain');
+});
+test('real Bot claim followed by enqueue failure stays uncertain across restart',async t=>{
+ const {Bot,Store}=await import('../src/core.mjs'),f=fixture(t),store=new Store(path.join(f.root,'state'));store.data.users=['ou_user'];store.save();
+ const bot=new Bot({store,agent:{run:async()=>''},send:async()=>{}});bot.enqueue=()=>{throw Error('simulated crash after claim')};
+ assert.throws(()=>f.open().attempt('om_one',event=>bot.accept(event)),/simulated crash/);
+ assert.ok(store.data.seen.om_one);assert.equal(f.open().list()[0].state,'uncertain');assert.throws(()=>f.open().attempt('om_one',()=>assert.fail('must not retry')),/不能自动重试/);
+});
