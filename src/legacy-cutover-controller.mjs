@@ -33,8 +33,11 @@ export function createLegacyCutoverController({privateDir,apps,pool,getScheduler
    const next={format:'everbuddy-legacy-cutover-v1',id:crypto.randomBytes(16).toString('hex'),apps:[...apps.keys()].sort()};
    const nextBuffer=createCutoverBuffer(path.join(dir,'cutover-'+next.id));
    const fd=fs.openSync(marker,fs.constants.O_WRONLY|fs.constants.O_CREAT|fs.constants.O_EXCL|fs.constants.O_NOFOLLOW,0o600);
+   // Once the marker exists, keep ingress gated even if writing or syncing it fails.
+   // A partial marker makes a restart fail closed rather than resume producers.
+   plan=next;buffer=nextBuffer;
    try{fs.writeFileSync(fd,JSON.stringify(next)+'\n');fs.fsyncSync(fd);}finally{fs.closeSync(fd)}
-   plan=next;buffer=nextBuffer;syncDir(dir);stopProducers();return status();
+   syncDir(dir);stopProducers();return status();
   },
   // Called after startup has skipped both scheduler and retry queue starts.
   confirmStartupStopped(){if(!active())throw Error('没有进行中的切换');timersStopped=true;},

@@ -1,0 +1,43 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {inspectLegacyCutover,prepareLegacyCutover,verifyLegacyCutover} from '../scripts/prepare-legacy-cutover.mjs';
+
+const main = `const serial=(key,fn,signal)=>pool.run(key,fn,signal);
+const ws=new lark.WSClient({
+'im.message.receive_v1':data=>bot.accept(data),'card.action.trigger':data=>cards.handle(data)
+});bot.quotaQueue.start();log('app_connected'
+const scheduler=new Scheduler(
+}});scheduler.start();
+const center=startCenter({apps,scheduler,manageApp,brokerToken,`;
+const center = `export function startCenter({apps,scheduler,manageApp,brokerToken,
+    if(req.url==='/api/memory-query')`;
+function fixture(t){
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'everbuddy-adapter-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const sourceRoot=path.join(root,'old');fs.mkdirSync(path.join(sourceRoot,'src'),{recursive:true});
+ fs.writeFileSync(path.join(sourceRoot,'src/main.mjs'),main);fs.writeFileSync(path.join(sourceRoot,'src/center.mjs'),center);
+ return {root,sourceRoot,destination:path.join(root,'stage'),expected:inspectLegacyCutover(sourceRoot)};
+}
+test('prepares and verifies a private draft without changing the source',t=>{
+ const x=fixture(t);assert.equal(prepareLegacyCutover(x).productionChanged,false);
+ assert.equal(verifyLegacyCutover(x.destination).verified,true);
+ assert.equal(fs.readFileSync(path.join(x.sourceRoot,'src/main.mjs'),'utf8'),main);
+ assert.match(fs.readFileSync(path.join(x.destination,'patched/main.mjs'),'utf8'),/cutover\.message/);
+ assert.equal(fs.statSync(x.destination).mode&0o777,0o700);
+ assert.equal(fs.statSync(path.join(x.destination,'manifest.json')).mode&0o777,0o600);
+ assert.throws(()=>prepareLegacyCutover(x));
+});
+test('rejects changes to source or prepared files',t=>{
+ const x=fixture(t);fs.appendFileSync(path.join(x.sourceRoot,'src/main.mjs'),'changed');
+ assert.throws(()=>prepareLegacyCutover(x),/不一致/);assert.equal(fs.existsSync(x.destination),false);
+ x.expected=inspectLegacyCutover(x.sourceRoot);prepareLegacyCutover(x);
+ fs.appendFileSync(path.join(x.destination,'patched/center.mjs'),'changed');assert.throws(()=>verifyLegacyCutover(x.destination),/校验失败/);
+});
+test('rejects stale source after preparation and unrecognized source structure',t=>{
+ const x=fixture(t);prepareLegacyCutover(x);fs.appendFileSync(path.join(x.sourceRoot,'src/center.mjs'),'changed');
+ assert.throws(()=>verifyLegacyCutover(x.destination),/旧程序已变化/);
+ fs.writeFileSync(path.join(x.sourceRoot,'src/main.mjs'),'unrecognized');x.expected=inspectLegacyCutover(x.sourceRoot);x.destination=path.join(x.root,'other');
+ assert.throws(()=>prepareLegacyCutover(x),/结构不一致/);assert.equal(fs.existsSync(x.destination),false);
+});

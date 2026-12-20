@@ -35,3 +35,11 @@ test('corrupt persistent marker prevents startup instead of reopening ingress',t
 test('a dangling marker symlink cannot reopen ingress',t=>{
  const f=fixture(t);fs.symlinkSync(path.join(f.args.privateDir,'missing'),path.join(f.args.privateDir,'cutover-active.json'));assert.throws(()=>createLegacyCutoverController(f.args));
 });
+
+test('marker write failure keeps the running process gated and restart fails closed',t=>{
+ const f=fixture(t),write=fs.writeFileSync;
+ try{fs.writeFileSync=function(file,...args){if(typeof file==='number')throw Error('simulated marker failure');return write.call(this,file,...args)};assert.throws(()=>f.controller.begin(),/simulated marker failure/)}finally{fs.writeFileSync=write}
+ assert.equal(f.controller.active,true);f.controller.message('main',event('om_during_failure'));
+ assert.deepEqual(f.accepted,[]);assert.equal(f.controller.status().buffered,1);
+ assert.throws(()=>createLegacyCutoverController(f.args));
+});
