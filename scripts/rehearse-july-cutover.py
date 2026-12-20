@@ -17,7 +17,7 @@ for dst,src in [(old,legacy),(target,base)]:
   source=os.path.join(src,d)
   if os.path.isdir(source):shutil.copytree(source,os.path.join(dst,d),symlinks=True)
  os.mkdir(os.path.join(dst,'config'),0o700);os.makedirs(os.path.join(dst,'.private/apps'),mode=0o700);os.makedirs(os.path.join(dst,'.private/main'),mode=0o700);os.symlink(os.path.join(base,'node_modules'),os.path.join(dst,'node_modules'))
-for name in ['main.mjs','center.mjs','cutover-buffer.mjs','legacy-cutover-controller.mjs','service-lock.mjs']:shutil.copy2(os.path.join(stage,name),os.path.join(old,'src',name))
+for name in ['main.mjs','center.mjs','cutover-buffer.mjs','legacy-cutover-controller.mjs','legacy-review-cutover.mjs','service-lock.mjs']:shutil.copy2(os.path.join(stage,name),os.path.join(old,'src',name))
 # The legacy implementation contains machine-specific absolute paths. Redirect all
 # such references inside the test copy, including paths not used in this run.
 for current,dirs,files in os.walk(os.path.join(old,'src'),followlinks=False):
@@ -37,6 +37,7 @@ def config(dst,source,port):
  json.dump({'users':['ou_owner'],'pairing':None,'threads':{},'seen':{},'jobs':{},'groups':[],'chats':{'oc_chat':{'type':'p2p'}}},open(os.path.join(dst,'.private/main/state.json'),'w'))
  return c
 oldconfig=config(old,legacy,oldport)
+review_file=os.path.join(old,'.private/group-reviews.json');json.dump({'synthetic':{'state':'pending','createdAt':int(time.time()*1000)}},open(review_file,'w'))
 for dst in [old,target]:
  main=os.path.join(dst,'src/main.mjs');s=open(main).read();s=s.replace("import * as lark from '@larksuiteoapi/node-sdk'","import * as lark from './fake-lark.mjs'")
  if "import * as lark from './fake-lark.mjs'" not in s or s.count('const brokerToken=crypto.randomBytes')!=1:raise RuntimeError('unrecognized service entry')
@@ -75,7 +76,8 @@ def post(url,token,route,obj):
   with urllib.request.urlopen(req,timeout=5) as res:return res.status,json.load(res)
  except urllib.error.HTTPError as e:return e.code,json.load(e)
 try:
- op,ou,ot=start(old,oldport);rc,beg=post(ou,ot,'/api/cutover',{'action':'begin'});assert rc==200 and beg['active'] and beg['idle'],('old begin',rc,beg)
+ op,ou,ot=start(old,oldport);rc,beg=post(ou,ot,'/api/cutover',{'action':'begin'});assert rc==200 and beg['active'] and beg['idle'] and not beg['readyForMigration'] and beg['reviews']['activePending']==1,('old begin',rc,beg)
+ json.dump({'synthetic':{'state':'sent'}},open(review_file,'w'));rc,reviewed=post(ou,ot,'/api/cutover',{'action':'status'});assert rc==200 and reviewed['readyForMigration'],('old review readiness',rc,reviewed)
  os.kill(op.pid,signal.SIGUSR1)
  for _ in range(50):
   rc,oldstate=post(ou,ot,'/api/cutover',{'action':'status'})
@@ -102,7 +104,7 @@ try:
  rc,res=post(nu,nt,'/api/cutover',{'action':'resume','reviewedDisconnectWindow':True});assert rc==200 and not res['paused'],('resume',res)
  stop(np);op2,ou2,ot2=start(old,oldport);rc,back=post(ou2,ot2,'/api/cutover',{'action':'status'});assert rc==200 and back['active'] and back['buffered']==2,('rollback state',back)
  rc,cancel=post(ou2,ot2,'/api/cutover',{'action':'cancel'});assert rc==400,'unsafe old resume accepted'
- print(json.dumps({'oldGatedAndBuffered':True,'sharedLockPreventedOverlap':True,'targetCapturedBoth':True,'orderedOnce':True,'unverifiedBlocked':True,'fakeResponses':2,'targetResumed':True,'rollbackOldPaused':True,'rollbackBlockedByBuffer':True,'rollbackComplete':False,'realFeishuUsed':False,'productionTouched':False}))
+ print(json.dumps({'activeReviewBlocked':True,'oldGatedAndBuffered':True,'sharedLockPreventedOverlap':True,'targetCapturedBoth':True,'orderedOnce':True,'unverifiedBlocked':True,'fakeResponses':2,'targetResumed':True,'rollbackOldPaused':True,'rollbackBlockedByBuffer':True,'rollbackComplete':False,'realFeishuUsed':False,'productionTouched':False}))
 finally:
  for p in processes:
   if p.poll() is None:stop(p)

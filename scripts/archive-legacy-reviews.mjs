@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {pathToFileURL} from 'node:url';
+import {assessLegacyReviewCutover} from '../src/legacy-review-cutover.mjs';
+export {assessLegacyReviewCutover};
 
 // Preserve legacy records for manual reconciliation only. This archive is never
 // loaded by the delivery queue and therefore cannot approve or send a draft.
@@ -27,24 +29,7 @@ function summary(records) {
   for (const record of Object.values(records)) { const state = ['pending','preparing','sending','uncertain','sent','superseded','cancelled'].includes(record.state) ? record.state : 'unknown'; counts[state] = (counts[state] || 0) + 1; }
   return {records: Object.keys(records).length, states: counts, action: '仅供人工核对；不会发送或导入待执行队列'};
 }
-// Old pending drafts expire after 24 hours. Preparing/sending/uncertain or
-// unrecognized records still need reconciliation even when they are old.
-export function assessLegacyReviewCutover(records,{now=Date.now()}={}) {
- if(!records||typeof records!=='object'||Array.isArray(records)||!Number.isSafeInteger(now)||now<0)throw Error('旧审核记录或时间无效');
- const counts={activePending:0,expiredPending:0,unconfirmed:0,unknown:0};
- for(const r of Object.values(records)){
-  if(!r||typeof r!=='object'||Array.isArray(r)){counts.unknown++;continue}
-  if(r.state==='pending'){
-   if(!Number.isSafeInteger(r.createdAt)||r.createdAt<0){counts.unknown++;continue}
-   if(now-r.createdAt<=86400000)counts.activePending++;else counts.expiredPending++;
-  }else if(['preparing','sending','uncertain'].includes(r.state))counts.unconfirmed++;
-  else if(!['sent','superseded','cancelled'].includes(r.state))counts.unknown++;
- }
- return {...counts,safeToArchiveOnly:counts.activePending===0&&counts.unconfirmed===0&&counts.unknown===0};
-}
-export function inspectLegacyReviewCutover(file,{now=Date.now()}={}){
- return assessLegacyReviewCutover(parseRecords(readChecked(file,10*1024*1024)),{now});
-}
+export function inspectLegacyReviewCutover(file,{now=Date.now()}={}){return assessLegacyReviewCutover(parseRecords(readChecked(file,10*1024*1024)),{now});}
 export function verifyLegacyReviewArchive(file) {
   const archive = JSON.parse(readChecked(file, 16 * 1024 * 1024).toString('utf8'));
   if (archive?.format !== 'everbuddy-legacy-review-archive-v1' || archive.action !== 'manual-reconciliation-only' || typeof archive.sourceBase64 !== 'string' || !/^[a-f0-9]{64}$/.test(archive.sourceSha256 || '')) throw Error('审核归档格式无效');

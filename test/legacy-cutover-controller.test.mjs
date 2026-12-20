@@ -43,3 +43,9 @@ test('marker write failure keeps the running process gated and restart fails clo
  assert.deepEqual(f.accepted,[]);assert.equal(f.controller.status().buffered,1);
  assert.throws(()=>createLegacyCutoverController(f.args));
 });
+test('a drained service is not ready to migrate while an active or uncertain legacy review exists',t=>{
+ const f=fixture(t),file=path.join(f.args.privateDir,'group-reviews.json');assert.equal(f.controller.begin().readyForMigration,true);
+ fs.writeFileSync(file,JSON.stringify({draft:{state:'pending',createdAt:Date.now()}}));let status=f.controller.status();assert.equal(status.idle,true);assert.equal(status.reviews.activePending,1);assert.equal(status.readyForMigration,false);
+ fs.writeFileSync(file,JSON.stringify({draft:{state:'pending',createdAt:Date.now()-86400001}}));assert.equal(f.controller.status().readyForMigration,true);
+ fs.writeFileSync(file,JSON.stringify({draft:{state:'uncertain',createdAt:0}}));assert.equal(f.controller.status().readyForMigration,false);
+});

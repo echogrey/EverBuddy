@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {createCutoverBuffer,openCutoverBuffer,snapshotCutoverActivity} from './cutover-buffer.mjs';
+import {readLegacyReviewCutover} from './legacy-review-cutover.mjs';
 
 function syncDir(dir){const fd=fs.openSync(dir,'r');try{fs.fsyncSync(fd)}finally{fs.closeSync(fd)}}
 function readMarker(file){const fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);try{const s=fs.fstatSync(fd);if(!s.isFile()||s.nlink!==1||s.size>4096||(s.mode&0o077)!==0)throw Error('切换标记无效');const x=JSON.parse(fs.readFileSync(fd,'utf8'));if(x.format!=='everbuddy-legacy-cutover-v1'||!/^[a-f0-9]{32}$/.test(x.id)||!Array.isArray(x.apps)||!x.apps.length||new Set(x.apps).size!==x.apps.length||x.apps.some(id=>typeof id!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(id)))throw Error('切换标记无效');return x}finally{fs.closeSync(fd)}}
@@ -21,7 +22,8 @@ export function createLegacyCutoverController({privateDir,apps,pool,getScheduler
  function status(){
   if(!active())return {active:false};
   const gates=new Map(plan.apps.map(id=>[id,{paused:true}]));
-  return {active:true,buffered:buffer.list().length,...snapshotCutoverActivity({apps,pool,scheduler:getScheduler(),memoryTasks,memoryRequests,connecting,gates,timersStopped,expectedAppIds:plan.apps})};
+  const activity=snapshotCutoverActivity({apps,pool,scheduler:getScheduler(),memoryTasks,memoryRequests,connecting,gates,timersStopped,expectedAppIds:plan.apps}),reviews=readLegacyReviewCutover(path.join(dir,'group-reviews.json'));
+  return {active:true,buffered:buffer.list().length,...activity,reviews,readyForMigration:activity.idle&&reviews.safeToArchiveOnly};
  }
  return {
   get active(){return active();},
