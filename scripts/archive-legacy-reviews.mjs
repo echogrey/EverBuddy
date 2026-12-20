@@ -27,6 +27,24 @@ function summary(records) {
   for (const record of Object.values(records)) { const state = ['pending','preparing','sending','uncertain','sent','superseded','cancelled'].includes(record.state) ? record.state : 'unknown'; counts[state] = (counts[state] || 0) + 1; }
   return {records: Object.keys(records).length, states: counts, action: '仅供人工核对；不会发送或导入待执行队列'};
 }
+// Old pending drafts expire after 24 hours. Preparing/sending/uncertain or
+// unrecognized records still need reconciliation even when they are old.
+export function assessLegacyReviewCutover(records,{now=Date.now()}={}) {
+ if(!records||typeof records!=='object'||Array.isArray(records)||!Number.isSafeInteger(now)||now<0)throw Error('旧审核记录或时间无效');
+ const counts={activePending:0,expiredPending:0,unconfirmed:0,unknown:0};
+ for(const r of Object.values(records)){
+  if(!r||typeof r!=='object'||Array.isArray(r)){counts.unknown++;continue}
+  if(r.state==='pending'){
+   if(!Number.isSafeInteger(r.createdAt)||r.createdAt<0){counts.unknown++;continue}
+   if(now-r.createdAt<=86400000)counts.activePending++;else counts.expiredPending++;
+  }else if(['preparing','sending','uncertain'].includes(r.state))counts.unconfirmed++;
+  else if(!['sent','superseded','cancelled'].includes(r.state))counts.unknown++;
+ }
+ return {...counts,safeToArchiveOnly:counts.activePending===0&&counts.unconfirmed===0&&counts.unknown===0};
+}
+export function inspectLegacyReviewCutover(file,{now=Date.now()}={}){
+ return assessLegacyReviewCutover(parseRecords(readChecked(file,10*1024*1024)),{now});
+}
 export function verifyLegacyReviewArchive(file) {
   const archive = JSON.parse(readChecked(file, 16 * 1024 * 1024).toString('utf8'));
   if (archive?.format !== 'everbuddy-legacy-review-archive-v1' || archive.action !== 'manual-reconciliation-only' || typeof archive.sourceBase64 !== 'string' || !/^[a-f0-9]{64}$/.test(archive.sourceSha256 || '')) throw Error('审核归档格式无效');
@@ -48,6 +66,7 @@ export function archiveLegacyReviews(source, destination) {
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const [source, destination, ...extra] = process.argv.slice(2);
   if (source === 'verify' && destination && !extra.length) { console.log(JSON.stringify(verifyLegacyReviewArchive(destination))); process.exit(0); }
+  if (source === 'inspect-cutover' && destination && !extra.length) { console.log(JSON.stringify(inspectLegacyReviewCutover(destination))); process.exit(0); }
   if (!source || !destination || extra.length) throw Error('用法：node scripts/archive-legacy-reviews.mjs <旧审核记录> <新的私有归档文件>');
   console.log(JSON.stringify(archiveLegacyReviews(source, destination)));
 }
