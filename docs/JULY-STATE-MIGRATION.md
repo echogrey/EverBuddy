@@ -25,7 +25,7 @@ node scripts/migrate-july-state.mjs verify /absolute/path/to/new-staging
 
 旧服务适配控制器 `src/legacy-cutover-controller.mjs` 目前只在隔离副本中接线测试：开始时持久保存切换标记、停止调度和重试入口，阻断消息并提示卡片重试；已接收工作仍可完成，状态快照用于观察已知队列。重启时必须在连接前恢复标记并跳过任务启动；存在缓冲消息或任务未排空时不能直接取消。它尚未安装到旧生产服务，也未完成缓冲消息安全交付、新服务启动和断线窗口对账，不得单独用于生产切换。
 
-`scripts/prepare-legacy-cutover.mjs` 可为对应的旧程序生成独立的适配草案，不改写旧程序、不停止服务。先用 `node scripts/prepare-legacy-cutover.mjs inspect <旧程序绝对路径>` 获取两个源码哈希；将输出作为 `expected`，与旧程序绝对路径 `sourceRoot` 一起写入私有 JSON 文件，再运行 `node scripts/prepare-legacy-cutover.mjs prepare <JSON 路径> <不存在的独立草案目录>`。生成后用 `node scripts/prepare-legacy-cutover.mjs verify <草案目录>` 检查草案文件和当前旧程序是否仍与检查时一致。草案含原始和修改后的源码，应放在不上传的私有目录；如旧入口结构不匹配、文件发生变化或校验失败，须重新检查，不能强行安装。此工具只准备草案，不能代替生产部署、完整切换或回退验证。
+`scripts/prepare-legacy-cutover.mjs` 可为对应的旧程序生成独立的适配草案，不改写旧程序、不停止服务。先用 `node scripts/prepare-legacy-cutover.mjs inspect <旧程序绝对路径>` 获取入口文件和整个源码树的哈希；将完整输出作为 `expected`，与旧程序绝对路径 `sourceRoot` 一起写入私有 JSON 文件，再运行 `node scripts/prepare-legacy-cutover.mjs prepare <JSON 路径> <不存在的独立草案目录>`。生成后用 `node scripts/prepare-legacy-cutover.mjs verify <草案目录>` 检查草案文件和当前旧程序源码树是否仍与检查时一致。草案含原始和修改后的源码，应放在不上传的私有目录；如旧入口结构不匹配、文件发生变化或校验失败，须重新检查，不能强行安装。此工具只准备草案，不能代替生产部署、完整切换或回退验证。
 
 ```sh
 node scripts/archive-legacy-reviews.mjs /absolute/private/backup/.private/group-reviews.json /absolute/private/new-review-archive.json

@@ -41,3 +41,9 @@ test('rejects stale source after preparation and unrecognized source structure',
  fs.writeFileSync(path.join(x.sourceRoot,'src/main.mjs'),'unrecognized');x.expected=inspectLegacyCutover(x.sourceRoot);x.destination=path.join(x.root,'other');
  assert.throws(()=>prepareLegacyCutover(x),/结构不一致/);assert.equal(fs.existsSync(x.destination),false);
 });
+test('detects changes in non-entry source modules and rejects symlinks',t=>{
+ const x=fixture(t),module=path.join(x.sourceRoot,'src/scheduler.mjs');fs.writeFileSync(module,'version one');
+ assert.throws(()=>prepareLegacyCutover(x),/不一致/);x.expected=inspectLegacyCutover(x.sourceRoot);prepareLegacyCutover(x);
+ fs.writeFileSync(module,'version two');assert.throws(()=>verifyLegacyCutover(x.destination),/旧程序已变化/);
+ fs.symlinkSync(module,path.join(x.sourceRoot,'src/link.mjs'));assert.throws(()=>inspectLegacyCutover(x.sourceRoot),/不安全链接/);
+});
