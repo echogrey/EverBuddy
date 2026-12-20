@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {createLegacyCutoverController} from '../src/legacy-cutover-controller.mjs';
+
+function fixture(t){
+ const privateDir=fs.mkdtempSync(path.join(os.tmpdir(),'everbuddy-legacy-controller-'));t.after(()=>fs.rmSync(privateDir,{recursive:true,force:true}));
+ const bot={pending:new Set(),active:new Map(),reviewActive:new Map(),queueCounts:new Map(),quotaQueue:{inFlightKeys:new Set(),stop(){this.stopped=true},start(){this.stopped=false}}},appQuotaQueue={running:false};
+ const scheduler={active:new Set(),finishing:new Set(),stop(){this.stopped=true},start(){this.stopped=false}};
+ const args={privateDir,apps:new Map([['main',{bot,appQuotaQueue}]]),pool:{active:0,waiters:[],tails:new Map()},getScheduler:()=>scheduler,memoryTasks:new Set(),memoryRequests:new Map(),connecting:new Set()};
+ const accepted=[],register=c=>c.register('main',{message:e=>accepted.push(e.message.message_id),card:()=>({normal:true})});const controller=createLegacyCutoverController(args);register(controller);
+ return {args,bot,scheduler,controller,accepted,register};
+}
+const event=id=>({message:{message_id:id,chat_id:'oc_chat'},sender:{sender_id:{open_id:'ou_owner'}}});
+
+test('begin gates new messages and does not claim idle while old work is active',t=>{
+ const f=fixture(t);f.bot.pending.add('old');f.controller.message('main',event('om_before'));const started=f.controller.begin();assert.equal(started.active,true);assert.equal(started.idle,false);assert.equal(f.scheduler.stopped,true);assert.equal(f.bot.quotaQueue.stopped,true);
+ f.controller.message('main',event('om_during'));assert.deepEqual(f.accepted,['om_before']);assert.equal(f.controller.status().buffered,1);assert.match(f.controller.card('main',{}).toast.content,/稍后/);f.bot.pending.clear();assert.equal(f.controller.status().idle,true);assert.throws(()=>f.controller.cancel(),/缓冲消息/);
+});
+
+test('restart restores the gate and cannot silently start producers or lose buffered messages',t=>{
+ const f=fixture(t);f.controller.begin();f.controller.message('main',event('om_during'));const restarted=createLegacyCutoverController(f.args);f.register(restarted);assert.equal(restarted.active,true);assert.equal(restarted.status().idle,false);restarted.confirmStartupStopped();assert.equal(restarted.status().idle,true);assert.equal(restarted.status().buffered,1);restarted.message('main',event('om_new'));assert.equal(restarted.status().buffered,2);assert.throws(()=>restarted.cancel(),/缓冲消息/);
+});
+
+test('empty drained cutover can be cancelled and resumes the original producers',t=>{
+ const f=fixture(t);f.controller.begin();assert.deepEqual(f.controller.cancel(),{active:false});assert.equal(f.scheduler.stopped,false);assert.equal(f.bot.quotaQueue.stopped,false);f.controller.message('main',event('om_after'));assert.deepEqual(f.accepted,['om_after']);
+});
+
+test('corrupt persistent marker prevents startup instead of reopening ingress',t=>{
+ const f=fixture(t);f.controller.begin();fs.writeFileSync(path.join(f.args.privateDir,'cutover-active.json'),'{');assert.throws(()=>createLegacyCutoverController(f.args));
+});
+
+test('a dangling marker symlink cannot reopen ingress',t=>{
+ const f=fixture(t);fs.symlinkSync(path.join(f.args.privateDir,'missing'),path.join(f.args.privateDir,'cutover-active.json'));assert.throws(()=>createLegacyCutoverController(f.args));
+});

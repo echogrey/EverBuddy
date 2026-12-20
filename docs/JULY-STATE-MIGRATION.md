@@ -23,6 +23,8 @@ node scripts/migrate-july-state.mjs verify /absolute/path/to/new-staging
 
 `src/cutover-reconcile.mjs` 是只读对账组件：按显式授权的应用、会话和最多 24 小时范围，分页比较可读取的飞书消息与旧新版已认领记录及切换缓冲；结果只含消息标识和状态，不含正文，也不会自动重发。接口失败、分页不完整、跨会话返回或授权变化均停止。认领不代表执行或送达，未认领不代表遗漏；飞书已删除消息、卡片点击和无法读取的事件仍需另查。该组件尚未接入完整切换流程。
 
+旧服务适配控制器 `src/legacy-cutover-controller.mjs` 目前只在隔离副本中接线测试：开始时持久保存切换标记、停止调度和重试入口，阻断消息并提示卡片重试；已接收工作仍可完成，状态快照用于观察已知队列。重启时必须在连接前恢复标记并跳过任务启动；存在缓冲消息或任务未排空时不能直接取消。它尚未安装到旧生产服务，也未完成缓冲消息安全交付、新服务启动和断线窗口对账，不得单独用于生产切换。
+
 ```sh
 node scripts/archive-legacy-reviews.mjs /absolute/private/backup/.private/group-reviews.json /absolute/private/new-review-archive.json
 node scripts/archive-legacy-reviews.mjs verify /absolute/private/new-review-archive.json
