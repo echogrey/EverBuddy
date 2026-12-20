@@ -47,3 +47,31 @@ export function openCutoverHandoff({bufferDir,journalDir,app,authorize}){
   },
  };
 }
+
+// A process started in handoff mode always starts paused, including after a
+// restart. The caller must retain that mode until transition is verified.
+export function createHandoffTargetGate({bufferDir,journalDir,app,authorize,accept,handleCard}){
+ if(typeof accept!=='function'||typeof handleCard!=='function')throw Error('接收入口无效');
+ const buffer=openCutoverBuffer(bufferDir),handoff=openCutoverHandoff({bufferDir,journalDir,app,authorize});let paused=true;
+ function ordered(){
+  const events=buffer.list(),states=new Map(handoff.list().map(x=>[x.messageId,x.state])),groups=new Map();
+  for(const entry of events){const m=entry.event.message,group=groups.get(m.chat_id)||[];group.push({id:m.message_id,time:Number(m.create_time),state:states.get(m.message_id)});groups.set(m.chat_id,group)}
+  for(const group of groups.values())if(group.length>1){
+   if(group.some(x=>!Number.isSafeInteger(x.time)||x.time<=0)||new Set(group.map(x=>x.time)).size!==group.length)throw Error('同一会话消息顺序不明确，须人工核查');
+   group.sort((a,b)=>a.time-b.time);let pending=false;for(const item of group){if(item.state!=='invoked')pending=true;else if(pending)throw Error('同一会话出现较早未交接消息，须人工核查')}
+  }
+  return groups;
+ }
+ return {
+  get paused(){return paused},
+  message(event){if(paused){buffer.capture(app,event);return}return accept(event)},
+  card(event){return paused?{toast:{type:'info',content:'服务正在切换，请稍后重新操作。'}}:handleCard(event)},
+  list(){return handoff.list()},
+  attempt(messageId){if(!paused)throw Error('接收门已打开');const groups=ordered(),group=[...groups.values()].find(items=>items.some(x=>x.id===messageId));if(!group||group.find(x=>x.state!=='invoked')?.id!==messageId)throw Error('请先核查并按会话顺序交接');return handoff.attempt(messageId,accept)},
+  resume(){
+   if(!paused||authorize()!==true)throw Error('交接状态或授权不可核验');
+   ordered();const pending=handoff.list().filter(e=>e.state!=='invoked');if(pending.length)throw Error('还有未交接或待核查消息，不能打开接收门');
+   if(authorize()!==true)throw Error('交接授权已变化');paused=false;return {paused:false};
+  },
+ };
+}

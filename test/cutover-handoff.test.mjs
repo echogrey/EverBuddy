@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createCutoverBuffer,createCutoverGate} from '../src/cutover-buffer.mjs';
-import {openCutoverHandoff} from '../src/cutover-handoff.mjs';
+import {openCutoverHandoff,createHandoffTargetGate} from '../src/cutover-handoff.mjs';
 
 function fixture(t){
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'handoff-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -47,4 +47,21 @@ test('old gate hands a captured event to the new Bot only once',async t=>{
  const next={...f.event,message:{...f.event.message,message_id:'om_next'}};gate.message(next);assert.equal(old.length,0);
  const store=new Store(path.join(f.root,'next-state'));store.data.users=['ou_user'];store.save();const queued=[],bot=new Bot({store,agent:{},send:async()=>{}});bot.enqueue=e=>queued.push(e.message.message_id);
  const h=f.open();assert.equal(h.attempt('om_next',e=>bot.accept(e)).invoked,true);assert.deepEqual(queued,['om_next']);assert.ok(store.data.seen.om_next);assert.throws(()=>f.open().attempt('om_next',e=>bot.accept(e)),/不能自动重试/);
+});
+test('target buffers new events and opens only after ordered handoff',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'target-gate-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const bufferDir=path.join(root,'buffer'),journalDir=path.join(root,'journal');fs.mkdirSync(journalDir,{mode:0o700});createCutoverBuffer(bufferDir);
+ const accepted=[],gate=createHandoffTargetGate({bufferDir,journalDir,app:'main',authorize:()=>true,accept:e=>accepted.push(e.message.message_id),handleCard:()=>({normal:true})});
+ const event=(id,time)=>({message:{message_id:id,chat_id:'oc_chat',create_time:String(time)},sender:{sender_id:{open_id:'ou_user'}}});gate.message(event('om_first',100));gate.message(event('om_second',200));
+ assert.equal(gate.paused,true);assert.match(gate.card({}).toast.content,/稍后/);assert.throws(()=>gate.resume(),/不能打开/);assert.throws(()=>gate.attempt('om_second'),/顺序/);
+ gate.attempt('om_first');gate.attempt('om_second');assert.deepEqual(accepted,['om_first','om_second']);assert.deepEqual(gate.resume(),{paused:false});gate.message(event('om_after',300));assert.deepEqual(accepted,['om_first','om_second','om_after']);assert.deepEqual(gate.card({}),{normal:true});
+});
+test('target refuses ambiguous or late earlier events instead of inventing an order',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'target-order-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const bufferDir=path.join(root,'buffer'),journalDir=path.join(root,'journal');fs.mkdirSync(journalDir,{mode:0o700});createCutoverBuffer(bufferDir);
+ const gate=createHandoffTargetGate({bufferDir,journalDir,app:'main',authorize:()=>true,accept:()=>{},handleCard:()=>({})});const event=(id,time)=>({message:{message_id:id,chat_id:'oc_chat',create_time:String(time)},sender:{sender_id:{open_id:'ou_user'}}});
+ gate.message(event('om_later',200));gate.attempt('om_later');gate.message(event('om_earlier',100));assert.throws(()=>gate.attempt('om_earlier'),/较早未交接/);assert.throws(()=>gate.resume(),/较早未交接/);
+});
+test('target stays paused after restart and blocks on uncertain invocation',t=>{
+ const f=fixture(t),args={bufferDir:f.bufferDir,journalDir:f.journalDir,app:'main',authorize:()=>true,accept:()=>{throw Error('unknown outcome')},handleCard:()=>({})};
+ const first=createHandoffTargetGate(args);assert.throws(()=>first.attempt('om_one'),/unknown outcome/);const restarted=createHandoffTargetGate({...args,accept:()=>assert.fail('must not retry')});
+ assert.equal(restarted.paused,true);assert.equal(restarted.list()[0].state,'uncertain');assert.throws(()=>restarted.resume(),/不能打开/);assert.throws(()=>restarted.attempt('om_one'),/不能自动重试/);
 });
