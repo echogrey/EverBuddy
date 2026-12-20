@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {spawnSync} from 'node:child_process';
 import {createCutoverBuffer} from '../src/cutover-buffer.mjs';
 import {openCutoverHandoff} from '../src/cutover-handoff.mjs';
 
@@ -34,4 +35,10 @@ test('real Bot claim followed by enqueue failure stays uncertain across restart'
  const bot=new Bot({store,agent:{run:async()=>''},send:async()=>{}});bot.enqueue=()=>{throw Error('simulated crash after claim')};
  assert.throws(()=>f.open().attempt('om_one',event=>bot.accept(event)),/simulated crash/);
  assert.ok(store.data.seen.om_one);assert.equal(f.open().list()[0].state,'uncertain');assert.throws(()=>f.open().attempt('om_one',()=>assert.fail('must not retry')),/不能自动重试/);
+});
+test('a terminated handoff process leaves an uncertain durable attempt',t=>{
+ const f=fixture(t),moduleUrl=new URL('../src/cutover-handoff.mjs',import.meta.url).href;
+ const script=`import {openCutoverHandoff} from ${JSON.stringify(moduleUrl)};const h=openCutoverHandoff({bufferDir:process.env.HANDOFF_BUFFER,journalDir:process.env.HANDOFF_JOURNAL,app:'main',authorize:()=>true});h.attempt('om_one',()=>process.exit(37));`;
+ const child=spawnSync(process.execPath,['--input-type=module','-e',script],{env:{...process.env,HANDOFF_BUFFER:f.bufferDir,HANDOFF_JOURNAL:f.journalDir},timeout:5000});
+ assert.equal(child.status,37);assert.equal(f.open().list()[0].state,'uncertain');assert.throws(()=>f.open().attempt('om_one',()=>assert.fail('must not retry')),/不能自动重试/);
 });
