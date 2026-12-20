@@ -46,6 +46,9 @@ test('marker write failure keeps the running process gated and restart fails clo
 test('a drained service is not ready to migrate while an active or uncertain legacy review exists',t=>{
  const f=fixture(t),file=path.join(f.args.privateDir,'group-reviews.json');assert.equal(f.controller.begin().readyForMigration,true);
  fs.writeFileSync(file,JSON.stringify({draft:{state:'pending',createdAt:Date.now()}}));let status=f.controller.status();assert.equal(status.idle,true);assert.equal(status.reviews.activePending,1);assert.equal(status.readyForMigration,false);
+ assert.throws(()=>f.controller.seal(),/尚未准备好/);
  fs.writeFileSync(file,JSON.stringify({draft:{state:'pending',createdAt:Date.now()-86400001}}));assert.equal(f.controller.status().readyForMigration,true);
+ assert.equal(f.controller.seal().sealed,true);assert.equal(f.controller.status().sealed,true);
  fs.writeFileSync(file,JSON.stringify({draft:{state:'uncertain',createdAt:0}}));assert.equal(f.controller.status().readyForMigration,false);
 });
+test('cancelling an empty sealed handoff removes the seal and restarts producers',t=>{const f=fixture(t);f.controller.begin();f.controller.seal();assert.deepEqual(f.controller.cancel(),{active:false});assert.equal(fs.readdirSync(f.args.privateDir).some(x=>x.startsWith('cutover-sealed-')),false);assert.equal(f.scheduler.stopped,false)});

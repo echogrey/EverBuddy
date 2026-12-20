@@ -45,13 +45,13 @@ function patchMain(source){
 function patchCenter(source){
  let s=replaceOnce(source,'export function startCenter({apps,scheduler,manageApp,brokerToken,','export function startCenter({apps,scheduler,manageApp,brokerToken,cutover,');
  const anchor="    if(req.url==='/api/memory-query')";
- return replaceOnce(s,anchor,"    if(req.url==='/api/cutover'){if(value.action==='status')json(cutover.status());else if(value.action==='begin')json(cutover.begin());else if(value.action==='cancel')json(cutover.cancel());else throw Error('未知切换操作');return;}\n    if(cutover.active&&req.url.startsWith('/api/'))throw Error('服务正在切换，暂不可修改配置或启动任务');\n"+anchor);
+ return replaceOnce(s,anchor,"    if(req.url==='/api/cutover'){if(value.action==='status')json(cutover.status());else if(value.action==='begin')json(cutover.begin());else if(value.action==='seal')json(cutover.seal());else if(value.action==='cancel')json(cutover.cancel());else throw Error('未知切换操作');return;}\n    if(cutover.active&&req.url.startsWith('/api/'))throw Error('服务正在切换，暂不可修改配置或启动任务');\n"+anchor);
 }
 export function prepareLegacyCutover({sourceRoot,destination,expected}){
  if(!path.isAbsolute(sourceRoot||'')||!path.isAbsolute(destination||'')||!expected||!['main','center','tree'].every(k=>/^[a-f0-9]{64}$/.test(expected[k]||'')))throw Error('旧程序准备参数无效');
  const x=sources(sourceRoot);if(hash(x.main)!==expected.main||hash(x.center)!==expected.center||x.tree!==expected.tree)throw Error('旧程序与已检查版本不一致');
  const requested=path.resolve(destination),parent=fs.realpathSync(path.dirname(requested)),dest=path.join(parent,path.basename(requested));if(inside(x.base,dest)||inside(dest,x.base))throw Error('准备目录必须独立');
- const files={'original/main.mjs':x.main,'original/center.mjs':x.center,'patched/main.mjs':Buffer.from(patchMain(x.main.toString('utf8'))),'patched/center.mjs':Buffer.from(patchCenter(x.center.toString('utf8'))),'patched/cutover-buffer.mjs':read(path.join(project,'src/cutover-buffer.mjs')),'patched/legacy-cutover-controller.mjs':read(path.join(project,'src/legacy-cutover-controller.mjs')),'patched/legacy-review-cutover.mjs':read(path.join(project,'src/legacy-review-cutover.mjs')),'patched/service-lock.mjs':read(path.join(project,'src/service-lock.mjs'))};
+ const files={'original/main.mjs':x.main,'original/center.mjs':x.center,'patched/main.mjs':Buffer.from(patchMain(x.main.toString('utf8'))),'patched/center.mjs':Buffer.from(patchCenter(x.center.toString('utf8'))),'patched/cutover-buffer.mjs':read(path.join(project,'src/cutover-buffer.mjs')),'patched/legacy-cutover-controller.mjs':read(path.join(project,'src/legacy-cutover-controller.mjs')),'patched/legacy-review-cutover.mjs':read(path.join(project,'src/legacy-review-cutover.mjs')),'patched/legacy-cutover-seal.mjs':read(path.join(project,'src/legacy-cutover-seal.mjs')),'patched/service-lock.mjs':read(path.join(project,'src/service-lock.mjs'))};
  fs.mkdirSync(dest,{mode:0o700});for(const sub of ['original','patched'])fs.mkdirSync(path.join(dest,sub),{mode:0o700});
  for(const [name,bytes] of Object.entries(files))fs.writeFileSync(path.join(dest,name),bytes,{flag:'wx',mode:0o600});
  const after=sources(sourceRoot);if(hash(after.main)!==expected.main||hash(after.center)!==expected.center||after.tree!==expected.tree)throw Error('旧程序在准备期间发生变化，草案不可使用');
@@ -60,10 +60,10 @@ export function prepareLegacyCutover({sourceRoot,destination,expected}){
 }
 export function verifyLegacyCutover(stage){
  const base=fs.realpathSync(stage),manifest=JSON.parse(read(path.join(base,'manifest.json')));if(manifest.format!=='everbuddy-legacy-cutover-stage-v1'||!manifest.files||!manifest.sourceHashes)throw Error('切换草案无效');
- const required=['original/main.mjs','original/center.mjs','patched/main.mjs','patched/center.mjs','patched/cutover-buffer.mjs','patched/legacy-cutover-controller.mjs','patched/legacy-review-cutover.mjs','patched/service-lock.mjs'];if(JSON.stringify(Object.keys(manifest.files).sort())!==JSON.stringify([...required].sort()))throw Error('切换草案文件不完整');
+ const required=['original/main.mjs','original/center.mjs','patched/main.mjs','patched/center.mjs','patched/cutover-buffer.mjs','patched/legacy-cutover-controller.mjs','patched/legacy-review-cutover.mjs','patched/legacy-cutover-seal.mjs','patched/service-lock.mjs'];if(JSON.stringify(Object.keys(manifest.files).sort())!==JSON.stringify([...required].sort()))throw Error('切换草案文件不完整');
  if(manifest.targetLock?.legacyRoot!==manifest.sourceRoot||manifest.targetLock?.expectedPatchedMain!==manifest.files['patched/main.mjs'])throw Error('目标共享锁配置不一致');
  for(const name of required)if(hash(read(path.join(base,name)))!==manifest.files[name])throw Error('切换草案校验失败');
- for(const name of ['cutover-buffer.mjs','legacy-cutover-controller.mjs','legacy-review-cutover.mjs','service-lock.mjs'])if(manifest.files['patched/'+name]!==hash(read(path.join(project,'src',name))))throw Error('新版适配组件已变化，请重新准备');
+ for(const name of ['cutover-buffer.mjs','legacy-cutover-controller.mjs','legacy-review-cutover.mjs','legacy-cutover-seal.mjs','service-lock.mjs'])if(manifest.files['patched/'+name]!==hash(read(path.join(project,'src',name))))throw Error('新版适配组件已变化，请重新准备');
  if(manifest.files['patched/main.mjs']!==hash(Buffer.from(patchMain(read(path.join(base,'original/main.mjs')).toString('utf8'))))||manifest.files['patched/center.mjs']!==hash(Buffer.from(patchCenter(read(path.join(base,'original/center.mjs')).toString('utf8')))))throw Error('切换入口适配已变化，请重新准备');
  const current=inspectLegacyCutover(manifest.sourceRoot);if(current.main!==manifest.sourceHashes.main||current.center!==manifest.sourceHashes.center||current.tree!==manifest.sourceHashes.tree)throw Error('旧程序已变化，请重新准备');
  return {verified:true,productionChanged:false};

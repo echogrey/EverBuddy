@@ -15,6 +15,8 @@ test('target startup gates events and requires evidence after a restart',async t
  for(const dir of ['src','scripts','skills'])fs.cpSync(path.join(base,dir),path.join(target,dir),{recursive:true});fs.symlinkSync(path.join(base,'node_modules'),path.join(target,'node_modules'),'dir');
  const oldMain="import {acquireServiceLock} from './service-lock.mjs';\nconst releaseServiceLock=acquireServiceLock('unused');\n";fs.writeFileSync(path.join(old,'src/main.mjs'),oldMain);fs.copyFileSync(path.join(base,'src/service-lock.mjs'),path.join(old,'src/service-lock.mjs'));
  const id='0123456789abcdef0123456789abcdef',bufferDir=path.join(old,'.private','cutover-'+id),journalDir=path.join(target,'.private','cutover-journal-'+id);fs.mkdirSync(bufferDir,{mode:0o700});fs.mkdirSync(journalDir,{mode:0o700});
+ fs.writeFileSync(path.join(old,'.private','cutover-active.json'),JSON.stringify({format:'everbuddy-legacy-cutover-v1',id,apps:['main']}),{mode:0o600});
+ fs.writeFileSync(path.join(old,'.private','cutover-sealed-'+id+'.json'),JSON.stringify({format:'everbuddy-legacy-seal-v1',id,apps:['main']}),{mode:0o600});
  const c=JSON.parse(fs.readFileSync(path.join(base,'config/buddy.example.json')));for(const a of c.apps)a.enabled=a.id==='main';for(const j of c.schedules)j.enabled=false;
  const socket=net.createServer();socket.listen(0,'127.0.0.1');await once(socket,'listening');c.port=socket.address().port;await new Promise(resolve=>socket.close(resolve));
  c.legacyConsumerLock={legacyRoot:old,expectedPatchedMain:crypto.createHash('sha256').update(oldMain).digest('hex')};c.cutoverTarget={app:'main',bufferDir,journalDir};fs.writeFileSync(path.join(target,'config/buddy.json'),JSON.stringify(c));

@@ -17,7 +17,7 @@ for dst,src in [(old,legacy),(target,base)]:
   source=os.path.join(src,d)
   if os.path.isdir(source):shutil.copytree(source,os.path.join(dst,d),symlinks=True)
  os.mkdir(os.path.join(dst,'config'),0o700);os.makedirs(os.path.join(dst,'.private/apps'),mode=0o700);os.makedirs(os.path.join(dst,'.private/main'),mode=0o700);os.symlink(os.path.join(base,'node_modules'),os.path.join(dst,'node_modules'))
-for name in ['main.mjs','center.mjs','cutover-buffer.mjs','legacy-cutover-controller.mjs','legacy-review-cutover.mjs','service-lock.mjs']:shutil.copy2(os.path.join(stage,name),os.path.join(old,'src',name))
+for name in ['main.mjs','center.mjs','cutover-buffer.mjs','legacy-cutover-controller.mjs','legacy-review-cutover.mjs','legacy-cutover-seal.mjs','service-lock.mjs']:shutil.copy2(os.path.join(stage,name),os.path.join(old,'src',name))
 # The legacy implementation contains machine-specific absolute paths. Redirect all
 # such references inside the test copy, including paths not used in this run.
 for current,dirs,files in os.walk(os.path.join(old,'src'),followlinks=False):
@@ -78,6 +78,7 @@ def post(url,token,route,obj):
 try:
  op,ou,ot=start(old,oldport);rc,beg=post(ou,ot,'/api/cutover',{'action':'begin'});assert rc==200 and beg['active'] and beg['idle'] and not beg['readyForMigration'] and beg['reviews']['activePending']==1,('old begin',rc,beg)
  json.dump({'synthetic':{'state':'sent'}},open(review_file,'w'));rc,reviewed=post(ou,ot,'/api/cutover',{'action':'status'});assert rc==200 and reviewed['readyForMigration'],('old review readiness',rc,reviewed)
+ rc,sealed=post(ou,ot,'/api/cutover',{'action':'seal'});assert rc==200 and sealed.get('sealed'),('old seal',rc,sealed)
  os.kill(op.pid,signal.SIGUSR1)
  for _ in range(50):
   rc,oldstate=post(ou,ot,'/api/cutover',{'action':'status'})
