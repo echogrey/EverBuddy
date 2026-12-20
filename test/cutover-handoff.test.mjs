@@ -65,3 +65,11 @@ test('target stays paused after restart and blocks on uncertain invocation',t=>{
  const first=createHandoffTargetGate(args);assert.throws(()=>first.attempt('om_one'),/unknown outcome/);const restarted=createHandoffTargetGate({...args,accept:()=>assert.fail('must not retry')});
  assert.equal(restarted.paused,true);assert.equal(restarted.list()[0].state,'uncertain');assert.throws(()=>restarted.resume(),/不能打开/);assert.throws(()=>restarted.attempt('om_one'),/不能自动重试/);
 });
+test('Feishu SDK dispatcher delivers the real event envelope to the paused target gate',async t=>{
+ const lark=await import('@larksuiteoapi/node-sdk'),root=fs.mkdtempSync(path.join(os.tmpdir(),'sdk-target-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const bufferDir=path.join(root,'buffer'),journalDir=path.join(root,'journal');fs.mkdirSync(journalDir,{mode:0o700});createCutoverBuffer(bufferDir);const accepted=[];
+ const gate=createHandoffTargetGate({bufferDir,journalDir,app:'main',authorize:()=>true,accept:e=>accepted.push(e.message.message_id),handleCard:()=>({normal:true})});
+ const dispatcher=new lark.EventDispatcher({loggerLevel:lark.LoggerLevel.error}).register({'im.message.receive_v1':e=>gate.message(e),'card.action.trigger':e=>gate.card(e)});
+ const envelope={schema:'2.0',header:{event_type:'im.message.receive_v1',event_id:'test'},event:{message:{message_id:'om_sdk',chat_id:'oc_chat',create_time:'100'},sender:{sender_type:'user',sender_id:{open_id:'ou_user'}}}};
+ assert.equal(await dispatcher.invoke(envelope,{needCheck:false}),undefined);assert.deepEqual(accepted,[]);assert.equal(gate.list()[0].messageId,'om_sdk');gate.attempt('om_sdk');assert.deepEqual(accepted,['om_sdk']);
+ const card=await dispatcher.invoke({schema:'2.0',header:{event_type:'card.action.trigger'},event:{}},{needCheck:false});assert.match(card.toast.content,/稍后/);
+});
