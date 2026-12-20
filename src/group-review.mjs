@@ -137,7 +137,7 @@ export function createGroupReviewQueue({store,app,privateChatFor,authorizeGroup,
   async sendDirectFromPrivate(ctx,{group,content,stillValid=()=>true}){
    if(!privateOwner(ctx)||ctx.scheduled||!ctx.sourceId)throw Error('仅本人私聊可以直接发送群消息');
    const request=String(ctx.originalText||'');if(/(?:不要|别|先别|暂不|无需|不必).{0,10}(?:发|发送|转告)|(?:先|需要|请).{0,8}(?:审核|预览|确认).{0,8}(?:发|发送)/.test(request))throw Error('本人要求暂不发送或先审核');if(typeof group!=='string'||!group||!(store.data.groups||[]).includes(group))throw Error('目标群未登记或未授权');
-   if(typeof content!=='string'||!content.trim()||content.length>12000||unsafe(content))throw Error('发送内容无效或疑似含凭证');
+   if(typeof content!=='string'||!content.trim()||content.length>16000||unsafe(content))throw Error('发送内容无效或疑似含凭证');
    const targets=(await this.listTargets(ctx,{stillValid})).groups,chosen=targets.find(x=>x.id===group);if(!chosen)throw Error('目标群未授权');
    if(classifySend){
     const named=matchingGroups(targets,request);
