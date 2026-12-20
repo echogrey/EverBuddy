@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {createCutoverBuffer} from '../src/cutover-buffer.mjs';
+import {createCutoverBuffer,createCutoverGate} from '../src/cutover-buffer.mjs';
 import {openCutoverHandoff} from '../src/cutover-handoff.mjs';
 
 function fixture(t){
@@ -41,4 +41,10 @@ test('a terminated handoff process leaves an uncertain durable attempt',t=>{
  const script=`import {openCutoverHandoff} from ${JSON.stringify(moduleUrl)};const h=openCutoverHandoff({bufferDir:process.env.HANDOFF_BUFFER,journalDir:process.env.HANDOFF_JOURNAL,app:'main',authorize:()=>true});h.attempt('om_one',()=>process.exit(37));`;
  const child=spawnSync(process.execPath,['--input-type=module','-e',script],{env:{...process.env,HANDOFF_BUFFER:f.bufferDir,HANDOFF_JOURNAL:f.journalDir},timeout:5000});
  assert.equal(child.status,37);assert.equal(f.open().list()[0].state,'uncertain');assert.throws(()=>f.open().attempt('om_one',()=>assert.fail('must not retry')),/不能自动重试/);
+});
+test('old gate hands a captured event to the new Bot only once',async t=>{
+ const {Bot,Store}=await import('../src/core.mjs'),f=fixture(t),old=[],gate=createCutoverGate({buffer:f.buffer,app:'main',accept:e=>old.push(e),handleCard:()=>({})});gate.pause();
+ const next={...f.event,message:{...f.event.message,message_id:'om_next'}};gate.message(next);assert.equal(old.length,0);
+ const store=new Store(path.join(f.root,'next-state'));store.data.users=['ou_user'];store.save();const queued=[],bot=new Bot({store,agent:{},send:async()=>{}});bot.enqueue=e=>queued.push(e.message.message_id);
+ const h=f.open();assert.equal(h.attempt('om_next',e=>bot.accept(e)).invoked,true);assert.deepEqual(queued,['om_next']);assert.ok(store.data.seen.om_next);assert.throws(()=>f.open().attempt('om_next',e=>bot.accept(e)),/不能自动重试/);
 });
