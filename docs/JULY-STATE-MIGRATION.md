@@ -19,6 +19,8 @@ node scripts/migrate-july-state.mjs verify /absolute/path/to/new-staging
 
 旧群消息审核记录可从一致性备份额外保存到仅供人工核对的独立归档：
 
+切换消息缓冲目前是开发中的独立组件 `src/cutover-buffer.mjs`，尚未接入旧服务或新版事件接收，也没有自动重放功能。它可在接收门关闭时把收到的消息持久记录到仅本人可读目录，对重复消息按应用和消息 ID 去重；记录损坏或同 ID 内容冲突会报错。切换期间卡片点击只返回稍后重试提示，不会假装执行。组件可观察已提供的旧服务内存队列，但观察为空并不能证明其他写入者已停止，也不能证明两个服务断开之间的飞书事件已完整捕获。消息处理、持久去重、断线空档对账和实际回退均须完成后才可用于切换。
+
 ```sh
 node scripts/archive-legacy-reviews.mjs /absolute/private/backup/.private/group-reviews.json /absolute/private/new-review-archive.json
 node scripts/archive-legacy-reviews.mjs verify /absolute/private/new-review-archive.json
