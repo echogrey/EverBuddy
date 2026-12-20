@@ -31,6 +31,8 @@ node scripts/migrate-july-state.mjs verify /absolute/path/to/new-staging
 
 `scripts/prepare-legacy-cutover.mjs` 可为对应的旧程序生成独立的适配草案，不改写旧程序、不停止服务。先用 `node scripts/prepare-legacy-cutover.mjs inspect <旧程序绝对路径>` 获取入口文件和整个源码树的哈希；将完整输出作为 `expected`，与旧程序绝对路径 `sourceRoot` 一起写入私有 JSON 文件，再运行 `node scripts/prepare-legacy-cutover.mjs prepare <JSON 路径> <不存在的独立草案目录>`。生成后用 `node scripts/prepare-legacy-cutover.mjs verify <草案目录>` 检查草案文件和当前旧程序源码树是否仍与检查时一致。草案含原始和修改后的源码，应放在不上传的私有目录；如旧入口结构不匹配、文件发生变化或校验失败，须重新检查，不能强行安装。此工具只准备草案，不能代替生产部署、完整切换或回退验证。
 
+草案还将旧版启动锁改为原子独占创建；已有锁（包括疑似残留锁）必须先人工核验，不能自动覆盖。草案清单 `targetLock` 可作为新版配置中的 `legacyConsumerLock`，新版会在连接前核对旧版已安装入口及锁模块、取得并持续持有同一把锁；旧版仍持锁或源码不符时新版拒绝启动。该配置只在进程启动时读取，运行中修改不会改变当前进程的锁，须重启后核验；关闭新版进程时释放锁。此功能默认关闭；只有两个进程都使用同一把锁时才约束本机互斥。原始未适配旧程序仍有检查与写入竞争，其他目录、其他机器或其他凭证消费者也不受该锁约束。锁只防止并发启动，不代替消息缓冲、数据迁移、事件对账和回退验证。
+
 ```sh
 node scripts/archive-legacy-reviews.mjs /absolute/private/backup/.private/group-reviews.json /absolute/private/new-review-archive.json
 node scripts/archive-legacy-reviews.mjs verify /absolute/private/new-review-archive.json

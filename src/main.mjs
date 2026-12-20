@@ -55,6 +55,7 @@ import {archiveDirectMessage} from './direct-archive.mjs';
 import {resolveTimeZone,resolvePrivateTimeZone} from './time-zone.mjs';
 import {TaskPool} from './task-pool.mjs';
 import {acquireServiceLock} from './service-lock.mjs';
+import {acquireLegacyConsumerLock} from './legacy-consumer-lock.mjs';
 import fs from 'node:fs';import path from 'node:path';import crypto from 'node:crypto';import * as lark from '@larksuiteoapi/node-sdk';
 import {root,loadConfig,saveConfig,credentials} from './config.mjs';import {Store,Bot} from './core.mjs';import {Feishu} from './feishu.mjs';import {createAgent} from './agent.mjs';import {Scheduler} from './scheduler.mjs';import {startCenter} from './center.mjs';
 import {prepareMention,mentionTargets,verifiedNativeMentions,verifyMentionRecipients} from './mentions.mjs';
@@ -63,6 +64,8 @@ import {resolveMentionedMembers} from './incoming-mentions.mjs';
 const brokerToken=crypto.randomBytes(32).toString('hex');
 process.chdir(root);const privateDir=path.join(root,'.private');fs.mkdirSync(privateDir,{recursive:true,mode:0o700});
 const releaseServiceLock=acquireServiceLock(path.join(privateDir,'service.lock'));process.on('exit',releaseServiceLock);
+const legacyConsumerLock=loadConfig().legacyConsumerLock;
+if(legacyConsumerLock){if(path.resolve(legacyConsumerLock.legacyRoot)===root)throw Error('旧服务和新版目录不能相同');const releaseLegacyConsumerLock=acquireLegacyConsumerLock(legacyConsumerLock);process.on('exit',releaseLegacyConsumerLock);}
 const browsers=new BrowserManager(root,{getChannel:()=>loadConfig().browser?.channel||'chromium'});
 const memory=new LocalMemory(path.join(privateDir,'slo-memory.sqlite'));const memoryTasks=new Set();const memoryRequests=new Map();
 const apps=new Map();const connecting=new Set();const pool=new TaskPool(3);const serial=(key,fn,signal)=>pool.run(key,fn,signal);

@@ -5,7 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import {inspectLegacyCutover,prepareLegacyCutover,verifyLegacyCutover} from '../scripts/prepare-legacy-cutover.mjs';
 
-const main = `const serial=(key,fn,signal)=>pool.run(key,fn,signal);
+const main = `const lock=path.join(privateDir,'service.lock');if(fs.existsSync(lock)){const pid=Number(fs.readFileSync(lock));try{process.kill(pid,0);throw Error('Agent July 已运行');}catch(e){if(e.code!=='ESRCH')throw e;}}
+fs.writeFileSync(lock,String(process.pid),{mode:0o600});process.on('exit',()=>{try{if(Number(fs.readFileSync(lock))===process.pid)fs.unlinkSync(lock);}catch{}});
+const serial=(key,fn,signal)=>pool.run(key,fn,signal);
 const ws=new lark.WSClient({
 'im.message.receive_v1':data=>bot.accept(data),'card.action.trigger':data=>cards.handle(data)
 });bot.quotaQueue.start();log('app_connected'
@@ -25,6 +27,8 @@ test('prepares and verifies a private draft without changing the source',t=>{
  assert.equal(verifyLegacyCutover(x.destination).verified,true);
  assert.equal(fs.readFileSync(path.join(x.sourceRoot,'src/main.mjs'),'utf8'),main);
  assert.match(fs.readFileSync(path.join(x.destination,'patched/main.mjs'),'utf8'),/cutover\.message/);
+ assert.match(fs.readFileSync(path.join(x.destination,'patched/main.mjs'),'utf8'),/acquireServiceLock/);
+ const manifest=JSON.parse(fs.readFileSync(path.join(x.destination,'manifest.json'),'utf8'));assert.equal(manifest.targetLock.legacyRoot,fs.realpathSync(x.sourceRoot));assert.equal(manifest.targetLock.expectedPatchedMain,manifest.files['patched/main.mjs']);
  assert.equal(fs.statSync(x.destination).mode&0o777,0o700);
  assert.equal(fs.statSync(path.join(x.destination,'manifest.json')).mode&0o777,0o600);
  assert.throws(()=>prepareLegacyCutover(x));
