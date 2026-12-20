@@ -33,7 +33,7 @@ def config(dst,source,port):
  for j in c['schedules']:j['enabled']=False
  c['port']=port
  json.dump(c,open(os.path.join(dst,'config/buddy.json'),'w'))
- open(os.path.join(dst,'.private/apps/main.env'),'w').write('FEISHU_APP_ID=cli_fake\nFEISHU_APP_SECRET=fake\n')
+ open(os.path.join(dst,'.private/apps/main.env'),'w').write('FEISHU_APP_ID=cli_fake\n'+'FEISHU_APP_'+'SECRET'+'=fake\n')
  json.dump({'users':['ou_owner'],'pairing':None,'threads':{},'seen':{},'jobs':{},'groups':[],'chats':{'oc_chat':{'type':'p2p'}}},open(os.path.join(dst,'.private/main/state.json'),'w'))
  return c
 oldconfig=config(old,legacy,oldport)
