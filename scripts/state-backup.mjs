@@ -73,11 +73,41 @@ export function restoreBackup(backup,destination){
  createRoot(dest);for(const entry of manifest.files){const actual=scanFile(path.join(base,entry.path),path.join(dest,entry.path),entry.mode);if(actual.size!==entry.size||actual.sha256!==entry.sha256)throw Error('备份在恢复期间发生变化')}
  return {destination:dest,files:manifest.files.length};
 }
+function backupArea(file){
+ if(file==='config/buddy.json')return 'configuration';
+ if(/^\.private\/(?:scheduler\.json|companionship\.sqlite)(?:-|$)/.test(file))return 'schedulesAndProactive';
+ if(/^\.private\/(?:slo-memory\.sqlite(?:-|$)|memory\.json$)/.test(file))return 'memory';
+ if(/^\.private\/[^/]+\/state\.json$/.test(file))return 'applicationState';
+ if(/^\.private\/(?:group-reviews\.json|group-media-journal\.json|group-image-receipts\.json)$/.test(file))return 'legacyDeliveryAndReviews';
+ if(/^\.private\/cutover-/.test(file))return 'cutover';
+ if(file.startsWith('.private/'))return 'otherPrivateState';
+ return file.split('/')[0];
+}
+
+export function compareBackups(before,after){
+ const earlierRoot=fs.realpathSync(before),laterRoot=fs.realpathSync(after);
+ if(inside(earlierRoot,laterRoot)||inside(laterRoot,earlierRoot))throw Error('请指定两个独立备份');
+ const earlier=verifyBackup(earlierRoot),later=verifyBackup(laterRoot);
+ const oldFiles=new Map(earlier.files.map(file=>[file.path,file]));
+ const newFiles=new Map(later.files.map(file=>[file.path,file]));
+ const areas={};
+ for(const file of new Set([...oldFiles.keys(),...newFiles.keys()])){
+  const old=oldFiles.get(file),current=newFiles.get(file);
+  if(old&&current&&old.sha256===current.sha256&&old.size===current.size&&old.mode===current.mode)continue;
+  const counts=areas[backupArea(file)]??={added:0,removed:0,changed:0};
+  if(!old)counts.added++;
+  else if(!current)counts.removed++;
+  else counts.changed++;
+ }
+ return {areas};
+}
 if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href){
- const [action,first,second]=process.argv.slice(2);let result;
+ const [action,first,second,...extra]=process.argv.slice(2);let result;
+ if(extra.length)throw Error('参数过多');
  if(action==='backup'&&first&&!second)result=backupState(defaultRoot,first);
  else if(action==='verify'&&first&&!second){const manifest=verifyBackup(first);result={files:manifest.files.length,verified:true}}
  else if(action==='restore'&&first&&second)result=restoreBackup(first,second);
- else throw Error('用法：node scripts/state-backup.mjs backup <新目录> | verify <备份目录> | restore <备份目录> <新目录>');
+ else if(action==='compare'&&first&&second)result=compareBackups(first,second);
+ else throw Error('用法：node scripts/state-backup.mjs backup <新目录> | verify <备份目录> | restore <备份目录> <新目录> | compare <试运行前备份> <试运行后备份>');
  console.log(JSON.stringify(result));
 }

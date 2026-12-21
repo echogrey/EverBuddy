@@ -75,6 +75,9 @@ def post(url,token,route,obj):
  try:
   with urllib.request.urlopen(req,timeout=5) as res:return res.status,json.load(res)
  except urllib.error.HTTPError as e:return e.code,json.load(e)
+def backup_command(action,*directories):
+ result=subprocess.run(['node','scripts/state-backup.mjs',action,*directories],cwd=target,env=isolated_env,capture_output=True,text=True,check=True,timeout=15)
+ return json.loads(result.stdout)
 try:
  op,ou,ot=start(old,oldport);rc,beg=post(ou,ot,'/api/cutover',{'action':'begin'});assert rc==200 and beg['active'] and beg['idle'] and not beg['readyForMigration'] and beg['reviews']['activePending']==1,('old begin',rc,beg)
  json.dump({'synthetic':{'state':'sent'}},open(review_file,'w'));rc,reviewed=post(ou,ot,'/api/cutover',{'action':'status'});assert rc==200 and reviewed['readyForMigration'],('old review readiness',rc,reviewed)
@@ -88,6 +91,8 @@ try:
  marker=json.load(open(os.path.join(old,'.private/cutover-active.json')));cutid=marker['id'];stop(op)
  c=config(target,base,newport);journal=os.path.join(target,'.private','cutover-journal-'+cutid);os.mkdir(journal,0o700);buffer=os.path.join(old,'.private','cutover-'+cutid)
  c['legacyConsumerLock']={'legacyRoot':old,'expectedPatchedMain':hashlib.sha256(open(os.path.join(old,'src/main.mjs'),'rb').read()).hexdigest()};c['cutoverTarget']={'app':'main','bufferDir':buffer,'journalDir':journal};json.dump(c,open(os.path.join(target,'config/buddy.json'),'w'))
+ before=os.path.join(work,'before-trial');after=os.path.join(work,'after-trial')
+ backup_command('backup',before)
  np,nu,nt=start(target,newport)
  blocked=subprocess.run(['node','src/main.mjs'],cwd=old,capture_output=True,text=True,timeout=8,env=isolated_env);assert blocked.returncode!=0 and '服务锁已存在' in blocked.stderr,'shared exclusion failed'
  rc,state=post(nu,nt,'/api/cutover',{'action':'status'});assert rc==200 and {x['messageId'] for x in state['messages']}=={'om_old','om_new'},('target capture',rc,state)
@@ -103,9 +108,12 @@ try:
  for msg in ['om_old','om_new']:
   rc,res=post(nu,nt,'/api/cutover',{'action':'resolve','messageId':msg,'outcome':'handled','evidence':'mock:'+msg});assert rc==200,('resolve',res)
  rc,res=post(nu,nt,'/api/cutover',{'action':'resume','reviewedDisconnectWindow':True});assert rc==200 and not res['paused'],('resume',res)
- stop(np);op2,ou2,ot2=start(old,oldport);rc,back=post(ou2,ot2,'/api/cutover',{'action':'status'});assert rc==200 and back['active'] and back['buffered']==2,('rollback state',back)
+ stop(np)
+ backup_command('backup',after);delta=backup_command('compare',before,after)['areas']
+ assert delta['applicationState']['changed']==1 and delta['cutover']['added']==7,('rollback delta',delta)
+ op2,ou2,ot2=start(old,oldport);rc,back=post(ou2,ot2,'/api/cutover',{'action':'status'});assert rc==200 and back['active'] and back['buffered']==2,('rollback state',back)
  rc,cancel=post(ou2,ot2,'/api/cutover',{'action':'cancel'});assert rc==400,'unsafe old resume accepted'
- print(json.dumps({'activeReviewBlocked':True,'oldGatedAndBuffered':True,'sharedLockPreventedOverlap':True,'targetCapturedBoth':True,'orderedOnce':True,'unverifiedBlocked':True,'fakeResponses':2,'targetResumed':True,'rollbackOldPaused':True,'rollbackBlockedByBuffer':True,'rollbackComplete':False,'realFeishuUsed':False,'productionTouched':False}))
+ print(json.dumps({'activeReviewBlocked':True,'oldGatedAndBuffered':True,'sharedLockPreventedOverlap':True,'targetCapturedBoth':True,'orderedOnce':True,'unverifiedBlocked':True,'fakeResponses':2,'targetResumed':True,'rollbackBackupDelta':delta,'rollbackOldPaused':True,'rollbackBlockedByBuffer':True,'rollbackComplete':False,'realFeishuUsed':False,'productionTouched':False}))
 finally:
  for p in processes:
   if p.poll() is None:stop(p)
