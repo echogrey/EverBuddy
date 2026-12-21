@@ -27,12 +27,13 @@ export function openCutoverHandoff({bufferDir,journalDir,app,authorize}){
  function readPhase(name){let record;try{record=read(path.join(dir,name+'.json'))}catch(e){if(e.code==='ENOENT')return false;throw e}if(record?.format!=='everbuddy-handoff-'+name+'-v1'||record.app!==app)throw Error('接收门阶段记录无效');return true}
  function markPhase(name){if(authorize()!==true)throw Error('交接未获授权');if(!readPhase(name))writeExclusive(path.join(dir,name+'.json'),{format:'everbuddy-handoff-'+name+'-v1',app});}
  const entries=()=>{const list=buffer.list();if(list.some(e=>e.app!==app))throw Error('缓冲包含其他应用');const allowed=new Set(['opened.json','rollback.json',...list.flatMap(e=>[key(e)+'.attempt.json',key(e)+'.returned.json',key(e)+'.resolved.json'])]);if(fs.readdirSync(dir).some(name=>!allowed.has(name)))throw Error('交接目录含未知记录');readPhase('opened');readPhase('rollback');return list};
- function state(entry){
+ function state(entry,withResolution=false){
   const k=key(entry),started=path.join(dir,k+'.attempt.json'),returned=path.join(dir,k+'.returned.json');
   const resolved=path.join(dir,k+'.resolved.json');let a,b,c;try{a=read(started)}catch(e){if(e.code!=='ENOENT')throw e}try{b=read(returned)}catch(e){if(e.code!=='ENOENT')throw e}try{c=read(resolved)}catch(e){if(e.code!=='ENOENT')throw e}
   const valid=x=>x?.format==='everbuddy-handoff-v1'&&x.app===app&&x.messageId===entry.event.message.message_id&&x.digest===entry.digest;
   if((a&&!valid(a))||(b&&!valid(b))||(c&&(!valid(c)||!['handled','not_required'].includes(c.outcome)||typeof c.evidence!=='string'||!/^[A-Za-z0-9:_.-]{1,200}$/.test(c.evidence)))||((b||c)&&!a))throw Error('交接记录与消息不一致');
-  return c?'resolved':b?'invoked':a?'uncertain':'not_attempted';
+  const status=c?'resolved':b?'invoked':a?'uncertain':'not_attempted';
+  return withResolution?{state:status,...(c?{resolution:{outcome:c.outcome,evidence:c.evidence}}:{})}:status;
  }
  return {
   wasOpened:()=>readPhase('opened'),
@@ -40,6 +41,7 @@ export function openCutoverHandoff({bufferDir,journalDir,app,authorize}){
   markOpened:()=>markPhase('opened'),
   markRollback:()=>markPhase('rollback'),
   list(){return entries().map(e=>({messageId:e.event.message.message_id,chatId:e.event.message.chat_id,state:state(e)}));},
+  inspect(){return entries().map(e=>({messageId:e.event.message.message_id,chatId:e.event.message.chat_id,...state(e,true)}));},
   attempt(messageId,accept){
    if(typeof accept!=='function'||authorize()!==true)throw Error('交接未获授权或单消费者状态不可核验');
    const matches=entries().filter(e=>e.event.message.message_id===messageId);if(matches.length!==1)throw Error('缓冲消息不唯一');const entry=matches[0];

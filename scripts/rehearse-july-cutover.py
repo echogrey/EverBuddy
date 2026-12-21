@@ -47,7 +47,7 @@ for dst in [old,target]:
   assert s.count(real)==1;s=s.replace(real,"const directory={identities:{june:{feishuOpenId:'ou_owner'}}};const ownerId='ou_owner';")
  open(main,'w').write(s)
  event='om_old' if dst==old else 'om_new';timestamp=100 if dst==old else 200
- trigger="process.on('SIGUSR1',()=>d.handles['im.message.receive_v1'](event))" if dst==old else "d.handles['im.message.receive_v1'](event);process.on('SIGUSR1',()=>d.handles['im.message.receive_v1']({...event,message:{...event.message,message_id:'om_live'}}))"
+ trigger="process.on('SIGUSR1',()=>d.handles['im.message.receive_v1'](event))" if dst==old else "d.handles['im.message.receive_v1'](event);process.on('SIGUSR1',()=>d.handles['im.message.receive_v1']({...event,message:{...event.message,message_id:'om_live'}}));process.on('SIGUSR2',()=>d.handles['im.message.receive_v1']({...event,message:{...event.message,message_id:'om_waiting'}}))"
  fake="export const LoggerLevel={error:0};export class Client{async request(){return {code:0,bot:{open_id:'ou_bot',app_name:'fake'}}}};export class EventDispatcher{constructor(){this.handles={}}register(h){this.handles=h;return this}};export class WSClient{constructor(){this.state='disconnected'}getConnectionStatus(){return {state:this.state}}async start({eventDispatcher:d}){this.state='connected';const event={message:{message_id:'"+event+"',chat_id:'oc_chat',chat_type:'p2p',message_type:'text',create_time:'"+str(timestamp)+"',content:JSON.stringify({text:'/ping'})},sender:{sender_type:'user',sender_id:{open_id:'ou_owner'}}};"+trigger+"}close(){this.state='disconnected'}}"
  open(os.path.join(dst,'src/fake-lark.mjs'),'w').write(fake)
  open(os.path.join(dst,'src/feishu.mjs'),'w').write("import fs from 'node:fs';import path from 'node:path';export class Feishu{constructor(o){Object.assign(this,o)}async request(route,options={}){if(options.method==='POST'){fs.appendFileSync(path.join(this.root,'fake-sends.log'),'sent\\n');const hold=path.join(this.root,'hold-test-send');while(fs.existsSync(hold))await new Promise(resolve=>setTimeout(resolve,20));}return {message_id:'om_fake_reply',items:[]}}} export function documentId(x){return x} export function outputFile(root,name){return name}")
@@ -122,12 +122,25 @@ try:
   if rc==200 and res['activity']['idle']:break
   time.sleep(.05)
  assert rc==200 and res['activity']['idle'],('rollback failed to drain',res)
+ os.kill(np.pid,signal.SIGUSR1);os.kill(np.pid,signal.SIGUSR2)
+ for _ in range(100):
+  rc,res=post(nu,nt,'/api/cutover',{'action':'status'})
+  if rc==200 and len(res['messages'])==4:break
+  time.sleep(.05)
+ assert rc==200 and len(res['messages'])==4 and len(open(f).read().splitlines())==3,'closed target processed or lost a buffered message'
  stop(np)
  backup_command('backup',after);delta=backup_command('compare',before,after)['areas']
  assert delta['applicationState']['changed']==1 and delta['cutover']['added']==8,('rollback delta',delta)
- op2,ou2,ot2=start(old,oldport);rc,back=post(ou2,ot2,'/api/cutover',{'action':'status'});assert rc==200 and back['active'] and back['buffered']==2,('rollback state',back)
+ legacy_backup=os.path.join(work,'legacy-stopped')
+ subprocess.run(['node','--input-type=module','-e',"import {backupState} from './scripts/state-backup.mjs';backupState(process.argv[1],process.argv[2])",old,legacy_backup],cwd=target,env=isolated_env,capture_output=True,text=True,check=True,timeout=15)
+ inspection=subprocess.run(['node','scripts/inspect-july-rollback.mjs',legacy_backup,after,cutid],cwd=target,env=isolated_env,capture_output=True,text=True,check=True,timeout=15)
+ rows={entry['messageId']:entry for entry in json.loads(inspection.stdout)['messages']}
+ assert rows['om_live']['state']=='not_attempted' and rows['om_live']['targetClaimed'] and rows['om_live']['disposition']=='hold_for_delivery_reconciliation',rows
+ assert rows['om_waiting']['disposition']=='verify_unclaimed' and not rows['om_waiting']['targetClaimed'],rows
+ assert rows['om_old']['resolution']=={'outcome':'handled','evidence':'mock:om_old'} and rows['om_new']['disposition']=='verify_recorded_resolution',rows
+ op2,ou2,ot2=start(old,oldport);rc,back=post(ou2,ot2,'/api/cutover',{'action':'status'});assert rc==200 and back['active'] and back['buffered']==4,('rollback state',back)
  rc,cancel=post(ou2,ot2,'/api/cutover',{'action':'cancel'});assert rc==400,'unsafe old resume accepted'
- print(json.dumps({'activeReviewBlocked':True,'oldGatedAndBuffered':True,'sharedLockPreventedOverlap':True,'targetCapturedBoth':True,'orderedOnce':True,'unverifiedBlocked':True,'fakeResponses':3,'rollbackDrained':True,'targetResumed':True,'rollbackBackupDelta':delta,'rollbackOldPaused':True,'rollbackBlockedByBuffer':True,'rollbackComplete':False,'realFeishuUsed':False,'productionTouched':False}))
+ print(json.dumps({'activeReviewBlocked':True,'oldGatedAndBuffered':True,'sharedLockPreventedOverlap':True,'targetCapturedBoth':True,'orderedOnce':True,'unverifiedBlocked':True,'fakeResponses':3,'rollbackDrained':True,'rollbackInventoryVerified':True,'targetResumed':True,'rollbackBackupDelta':delta,'rollbackOldPaused':True,'rollbackBlockedByBuffer':True,'rollbackComplete':False,'realFeishuUsed':False,'productionTouched':False}))
 finally:
  for p in processes:
   if p.poll() is None:stop(p)
