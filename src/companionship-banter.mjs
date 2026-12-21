@@ -2,12 +2,26 @@ import {companionshipConfig,targetKey,contactTimeAllowed} from './companionship-
 const str={type:'string'};
 export const banterSchema={type:'object',properties:{action:{type:'string',enum:['skip','wait','send']},reason:str,text:str},required:['action','reason','text'],additionalProperties:false};
 export class CompanionBanter {
- constructor({store,getConfig,authorized,generate,send,isBusy=()=>false,clock=()=>new Date(),schedule=(fn,ms)=>setTimeout(fn,ms),cancel=clearTimeout,log=()=>{}}){Object.assign(this,{store,getConfig,authorized,generate,send,isBusy,clock,schedule,cancel,log});this.batches=new Map();this.stopped=false;}
+ constructor({store,getConfig,authorized,generate,send,isBusy=()=>false,clock=()=>new Date(),schedule=(fn,ms)=>setTimeout(fn,ms),cancel=clearTimeout,log=()=>{}}){Object.assign(this,{store,getConfig,authorized,generate,send,isBusy,clock,schedule,cancel,log});this.batches=new Map();this.running=new Set();this.stopped=false;}
  config(){return companionshipConfig(this.getConfig());}
  enabled(t,c=this.config()){return !this.stopped&&c.enabled&&t.type==='group'&&c.banterTargets.some(x=>x.app===t.app&&x.chat===t.chat)&&this.authorized(t);}
  observe(t,event,{addressed=false}={}){if(!this.enabled(t))return;const now=this.clock();if(!Number.isFinite(Date.parse(event.at))||Math.abs(now-Date.parse(event.at))>120000)return;if(!this.store.banterRecord(t,event))return;const key=targetKey(t),old=this.batches.get(key);if(old?.timer)this.cancel(old.timer);const b={t,first:old?.first||+now,waited:false,addressed:addressed||old?.addressed};this.batches.set(key,b);this.arm(b,Math.min(30000,Math.max(0,b.first+60000-now)));}
  answered(t){const key=targetKey(t),b=this.batches.get(key);if(b?.timer)this.cancel(b.timer);this.batches.delete(key);this.store.touch(t);this.store.save();}
- arm(b,ms){b.timer=this.schedule(()=>{b.timer=null;this.evaluate(b).catch(e=>{this.store.decision(b.t,{action:'banter-error',reason:e.message},this.clock());this.log('companionship_failed',{error:e.message});}).finally(()=>{if(this.batches.get(targetKey(b.t))===b&&!b.timer)this.batches.delete(targetKey(b.t));});},ms);b.timer?.unref?.();}
+ arm(batch,delay){
+  batch.timer=this.schedule(()=>{
+   batch.timer=null;
+   const work=this.evaluate(batch).catch(error=>{
+    this.store.decision(batch.t,{action:'banter-error',reason:error.message},this.clock());
+    this.log('companionship_failed',{error:error.message});
+   }).finally(()=>{
+    this.running.delete(work);
+    const key=targetKey(batch.t);
+    if(this.batches.get(key)===batch&&!batch.timer)this.batches.delete(key);
+   });
+   this.running.add(work);
+  },delay);
+  batch.timer?.unref?.();
+ }
  async evaluate(b){const t=b.t,c=this.config(),key=targetKey(t),now=this.clock();if(this.batches.get(key)!==b||!this.enabled(t,c)||b.addressed||this.isBusy(t)||!contactTimeAllowed(c,now)||!this.store.banterAllowed(t,now,c.banterCooldownMinutes,c.banterDailyLimit))return;
  const version=this.store.state(t).version,events=this.store.banterEvents(t).map(e=>({...e,text:e.text.slice(0,1200)}));const prompt=JSON.stringify({instruction:c.banterPrompt,now:now.toISOString(),persona:this.getConfig().persona,conversation:events,background:this.store.clues(t).filter(x=>x.kind==='background'&&x.status==='open'&&Date.parse(x.expires_at)>now).slice(0,8),recentContacts:this.store.recentContacts(t),alreadyWaited:b.waited});
  const raw=await this.generate(t,{phase:'banter',schema:banterSchema,prompt:JSON.stringify({task:'先只判断参与价值，text留空；send表示值得参与，下一步再写正文。',materials:prompt})}),d=typeof raw==='string'?JSON.parse(raw):raw;

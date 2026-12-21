@@ -27,7 +27,7 @@ function documentRequestMatches(text,value){
 const wantsPrivateReview=text=>/(私聊审核|私聊确认|先审核|确认后发|确认再发|先(?:发|给).{0,8}(?:我|私聊).{0,8}(?:看|确认)|私聊.{0,8}(?:看看|确认|预览))/.test(String(text||''));
 const mentionsComposite=text=>wantsPrivateReview(text)&&/(画|图片|图像|绘制)/.test(text)&&/(定时|提醒|每天|每日|每周|每月|每年|到点)/.test(text);
 const wantsCompositeReview=text=>mentionsComposite(text)&&!/(不要|别|不必|不用|无需|不想).{0,12}(画|图片|图像|提醒|定时)/.test(text);
-export function startCenter({cutoverControl=null,leaseValid=()=>true,codexRecovery,browserAction,ownerReviewGenerate,ownerReviewImageGenerate,apps,scheduler,manageApp,brokerToken,sendMention,memory,memoryRequests=new Map(),companionship,voiceOutput,sendCard,loadConfig=readConfig,saveConfig=writeConfig,port=loadConfig().port}){
+export function startCenter({cutoverControl=null,cutoverRequests=null,leaseValid=()=>true,codexRecovery,browserAction,ownerReviewGenerate,ownerReviewImageGenerate,apps,scheduler,manageApp,brokerToken,sendMention,memory,memoryRequests=new Map(),companionship,voiceOutput,sendCard,loadConfig=readConfig,saveConfig=writeConfig,port=loadConfig().port}){
  const token=crypto.randomBytes(24).toString('hex');
  const voiceChatNames=new Map();
  function checkContext(context,toolName,allowScheduled=false){
@@ -66,6 +66,8 @@ export function startCenter({cutoverControl=null,leaseValid=()=>true,codexRecove
   const host='127.0.0.1:'+server.address().port;if(req.headers.host!==host){res.writeHead(403);res.end();return;}
   res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src 'self' blob:; frame-ancestors 'none'");
   const json=(v,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(v));};
+  const track=cutoverRequests&&req.method==='POST'&&req.url!=='/api/cutover';
+  if(track)cutoverRequests.add(req);
   try{
    if(req.method==='GET'&&req.url==='/'){res.setHeader('Content-Type','text/html; charset=utf-8');res.end(fs.readFileSync(path.join(root,'src/center.html'),'utf8').replace('__TOKEN__',token));return;}
 
@@ -142,5 +144,6 @@ export function startCenter({cutoverControl=null,leaseValid=()=>true,codexRecove
    }
    json({error:'不存在'},404);
   }catch(e){json({error:e.message},400);}
+  finally{if(track)cutoverRequests.delete(req);}
  });server.listen(port,'127.0.0.1');return server;
 }

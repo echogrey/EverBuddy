@@ -61,15 +61,15 @@ export function createCutoverGate({buffer,app,accept,handleCard}){
 
 // This is an observation of in-process work, not proof that every writer or
 // network frame has stopped. The caller must stop producers before relying on it.
-export function snapshotCutoverActivity({apps,pool,scheduler,memoryTasks,memoryRequests,connecting,gates,timersStopped,expectedAppIds}){
+export function snapshotCutoverActivity({apps,pool,scheduler,memoryTasks,memoryRequests,connecting,gates,timersStopped,expectedAppIds,includesSeparateReviewAndFinishing=true}){
  const sized=(x,label)=>{if(!x||!Number.isSafeInteger(x.size)||x.size<0)throw Error(label+'不可核验');return x.size};
  if(!(apps instanceof Map)||!(gates instanceof Map)||!Array.isArray(expectedAppIds)||!expectedAppIds.length||new Set(expectedAppIds).size!==expectedAppIds.length||expectedAppIds.some(id=>!validApp(id)||!apps.has(id))||apps.size!==expectedAppIds.length||typeof timersStopped!=='boolean'||!pool||!scheduler)throw Error('切换运行状态不可核验');
- const counts={connectionsChanging:sized(connecting,'应用连接'),memoryTasks:sized(memoryTasks,'记忆任务'),memoryRequests:sized(memoryRequests,'记忆请求'),poolActive:pool.active,poolWaiters:pool.waiters?.length,poolTails:sized(pool.tails,'任务队列'),scheduled:sized(scheduler.active,'调度任务'),finishing:sized(scheduler.finishing,'调度收尾'),pending:0,active:0,reviewActive:0,queued:0,retries:0,desktopRetry:0};
+ const counts={connectionsChanging:sized(connecting,'应用连接'),memoryTasks:sized(memoryTasks,'记忆任务'),memoryRequests:sized(memoryRequests,'记忆请求'),poolActive:pool.active,poolWaiters:pool.waiters?.length,poolTails:sized(pool.tails,'任务队列'),scheduled:sized(scheduler.active,'调度任务'),finishing:includesSeparateReviewAndFinishing?sized(scheduler.finishing,'调度收尾'):0,pending:0,active:0,reviewActive:0,queued:0,retries:0,desktopRetry:0};
  if(!Number.isSafeInteger(counts.poolActive)||counts.poolActive<0||!Number.isSafeInteger(counts.poolWaiters)||counts.poolWaiters<0)throw Error('任务池不可核验');
  for(const [id,app] of apps){
   const gate=gates.get(id),bot=app?.bot,queue=bot?.quotaQueue,desktop=app?.appQuotaQueue||bot?.appQuotaQueue;
   if(!gate||gate.paused!==true||!bot||!queue||!desktop||typeof desktop.running!=='boolean'||!(bot.queueCounts instanceof Map))throw Error('应用尚未阻断或队列状态不可核验');
-  counts.pending+=sized(bot.pending,'消息任务');counts.active+=sized(bot.active,'活动任务');counts.reviewActive+=sized(bot.reviewActive,'审核任务');counts.retries+=sized(queue.inFlightKeys,'重试任务');counts.desktopRetry+=Number(desktop.running);
+  counts.pending+=sized(bot.pending,'消息任务');counts.active+=sized(bot.active,'活动任务');if(includesSeparateReviewAndFinishing)counts.reviewActive+=sized(bot.reviewActive,'审核任务');counts.retries+=sized(queue.inFlightKeys,'重试任务');counts.desktopRetry+=Number(desktop.running);
   for(const n of bot.queueCounts.values()){if(!Number.isSafeInteger(n)||n<0)throw Error('消息队列状态不可核验');counts.queued+=n;}
  }
  return {timersStopped,counts,idle:timersStopped&&Object.values(counts).every(n=>n===0)};
