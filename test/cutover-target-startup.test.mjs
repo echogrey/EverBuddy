@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import net from 'node:net';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
+import {prepareJulyPromotion} from '../scripts/prepare-july-promotion.mjs';
 
 test('target startup gates events and requires evidence after a restart',async t=>{
  const base=process.cwd(),root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'everbuddy-target-startup-'))),old=path.join(root,'old'),target=path.join(root,'target');
@@ -30,7 +31,17 @@ test('target startup gates events and requires evidence after a restart',async t
  async function post(token,body){const r=await fetch(baseUrl+'/api/cutover',{method:'POST',headers:{origin:baseUrl,'content-type':'application/json','x-buddy-token':token},body:JSON.stringify(body)});return {status:r.status,body:await r.json()}}
  let token=await start(),status=await post(token,{action:'status'});assert.equal(status.body.wasOpened,false);assert.equal(status.body.messages[0].state,'not_attempted');assert.equal((await post(token,{action:'attempt',messageId:'om_mock'})).body.invoked,true);assert.equal((await post(token,{action:'resume',reviewedDisconnectWindow:true})).status,400);await stop();
  token=await start();status=await post(token,{action:'status'});assert.equal(status.body.messages[0].state,'invoked');assert.equal((await post(token,{action:'resume',reviewedDisconnectWindow:true})).status,400);assert.equal((await post(token,{action:'resolve',messageId:'om_mock',outcome:'handled',evidence:'mock:checked'})).body.resolved,true);assert.equal((await post(token,{action:'resume',reviewedDisconnectWindow:true})).body.paused,false);
+ const promotion={targetRoot:target,destination:path.join(root,'normal.json'),acceptedTrial:true,reviewedDisconnectWindow:true};
+ assert.throws(()=>prepareJulyPromotion(promotion),/服务锁已存在/);
+ await stop();
+ assert.deepEqual(prepareJulyPromotion(promotion),{prepared:true,migratedSchedulesEnabled:0,retainsLegacyLock:true});
+ const normal=JSON.parse(fs.readFileSync(promotion.destination));
+ assert.equal(normal.cutoverTarget,undefined);assert.deepEqual(normal.legacyConsumerLock,c.legacyConsumerLock);
+ assert(normal.schedules.every(j=>!j.enabled));
+ assert.deepEqual(JSON.parse(fs.readFileSync(path.join(target,'config/buddy.json'))).cutoverTarget,c.cutoverTarget);
+ token=await start();
  assert.deepEqual((await post(token,{action:'beginRollback'})).body,{paused:true,rollingBack:true});await stop();
+ assert.throws(()=>prepareJulyPromotion({...promotion,destination:path.join(root,'blocked.json')}),/已进入回退/);
  token=await start();status=await post(token,{action:'status'});assert.equal(status.status,200,JSON.stringify(status.body));assert.equal(status.body.paused,true);assert.equal(status.body.wasOpened,true);assert.equal(status.body.rollingBack,true);assert.equal(status.body.activity.idle,true);
  assert.equal((await post(token,{action:'resume',reviewedDisconnectWindow:true})).status,400);
  assert.equal((await post(token,{action:'attempt',messageId:'om_mock'})).status,400);await stop();
