@@ -29,6 +29,9 @@ test('target startup gates events and requires evidence after a restart',async t
  async function stop(){const p=child;if(p.exitCode===null){p.kill('SIGTERM');await once(p,'exit')}child=null}
  async function post(token,body){const r=await fetch(baseUrl+'/api/cutover',{method:'POST',headers:{origin:baseUrl,'content-type':'application/json','x-buddy-token':token},body:JSON.stringify(body)});return {status:r.status,body:await r.json()}}
  let token=await start(),status=await post(token,{action:'status'});assert.equal(status.body.wasOpened,false);assert.equal(status.body.messages[0].state,'not_attempted');assert.equal((await post(token,{action:'attempt',messageId:'om_mock'})).body.invoked,true);assert.equal((await post(token,{action:'resume',reviewedDisconnectWindow:true})).status,400);await stop();
- token=await start();status=await post(token,{action:'status'});assert.equal(status.body.messages[0].state,'invoked');assert.equal((await post(token,{action:'resume',reviewedDisconnectWindow:true})).status,400);assert.equal((await post(token,{action:'resolve',messageId:'om_mock',outcome:'handled',evidence:'mock:checked'})).body.resolved,true);assert.equal((await post(token,{action:'resume',reviewedDisconnectWindow:true})).body.paused,false);await stop();
- token=await start();status=await post(token,{action:'status'});assert.equal(status.body.paused,true);assert.equal(status.body.wasOpened,true);await stop();
+ token=await start();status=await post(token,{action:'status'});assert.equal(status.body.messages[0].state,'invoked');assert.equal((await post(token,{action:'resume',reviewedDisconnectWindow:true})).status,400);assert.equal((await post(token,{action:'resolve',messageId:'om_mock',outcome:'handled',evidence:'mock:checked'})).body.resolved,true);assert.equal((await post(token,{action:'resume',reviewedDisconnectWindow:true})).body.paused,false);
+ assert.deepEqual((await post(token,{action:'beginRollback'})).body,{paused:true,rollingBack:true});await stop();
+ token=await start();status=await post(token,{action:'status'});assert.equal(status.body.paused,true);assert.equal(status.body.wasOpened,true);assert.equal(status.body.rollingBack,true);
+ assert.equal((await post(token,{action:'resume',reviewedDisconnectWindow:true})).status,400);
+ assert.equal((await post(token,{action:'attempt',messageId:'om_mock'})).status,400);await stop();
 });

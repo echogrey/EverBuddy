@@ -24,8 +24,9 @@ export function openCutoverHandoff({bufferDir,journalDir,app,authorize}){
  const dir=fs.realpathSync(journalDir),bufferReal=fs.realpathSync(bufferDir);
  if(dir===bufferReal||dir.startsWith(bufferReal+path.sep)||bufferReal.startsWith(dir+path.sep))throw Error('交接目录须独立于消息缓冲');
  const key=e=>hash(e.app+'\0'+e.event.message.message_id);
- function wasOpened(){let record;try{record=read(path.join(dir,'opened.json'))}catch(e){if(e.code==='ENOENT')return false;throw e}if(record?.format!=='everbuddy-handoff-opened-v1'||record.app!==app)throw Error('接收门开放记录无效');return true}
- const entries=()=>{const list=buffer.list();if(list.some(e=>e.app!==app))throw Error('缓冲包含其他应用');const allowed=new Set(['opened.json',...list.flatMap(e=>[key(e)+'.attempt.json',key(e)+'.returned.json',key(e)+'.resolved.json'])]);if(fs.readdirSync(dir).some(name=>!allowed.has(name)))throw Error('交接目录含未知记录');wasOpened();return list};
+ function readPhase(name){let record;try{record=read(path.join(dir,name+'.json'))}catch(e){if(e.code==='ENOENT')return false;throw e}if(record?.format!=='everbuddy-handoff-'+name+'-v1'||record.app!==app)throw Error('接收门阶段记录无效');return true}
+ function markPhase(name){if(authorize()!==true)throw Error('交接未获授权');if(!readPhase(name))writeExclusive(path.join(dir,name+'.json'),{format:'everbuddy-handoff-'+name+'-v1',app});}
+ const entries=()=>{const list=buffer.list();if(list.some(e=>e.app!==app))throw Error('缓冲包含其他应用');const allowed=new Set(['opened.json','rollback.json',...list.flatMap(e=>[key(e)+'.attempt.json',key(e)+'.returned.json',key(e)+'.resolved.json'])]);if(fs.readdirSync(dir).some(name=>!allowed.has(name)))throw Error('交接目录含未知记录');readPhase('opened');readPhase('rollback');return list};
  function state(entry){
   const k=key(entry),started=path.join(dir,k+'.attempt.json'),returned=path.join(dir,k+'.returned.json');
   const resolved=path.join(dir,k+'.resolved.json');let a,b,c;try{a=read(started)}catch(e){if(e.code!=='ENOENT')throw e}try{b=read(returned)}catch(e){if(e.code!=='ENOENT')throw e}try{c=read(resolved)}catch(e){if(e.code!=='ENOENT')throw e}
@@ -34,8 +35,10 @@ export function openCutoverHandoff({bufferDir,journalDir,app,authorize}){
   return c?'resolved':b?'invoked':a?'uncertain':'not_attempted';
  }
  return {
-  wasOpened,
-  markOpened(){if(authorize()!==true)throw Error('交接未获授权');if(!wasOpened())writeExclusive(path.join(dir,'opened.json'),{format:'everbuddy-handoff-opened-v1',app});},
+  wasOpened:()=>readPhase('opened'),
+  isRollingBack:()=>readPhase('rollback'),
+  markOpened:()=>markPhase('opened'),
+  markRollback:()=>markPhase('rollback'),
   list(){return entries().map(e=>({messageId:e.event.message.message_id,chatId:e.event.message.chat_id,state:state(e)}));},
   attempt(messageId,accept){
    if(typeof accept!=='function'||authorize()!==true)throw Error('交接未获授权或单消费者状态不可核验');
@@ -61,7 +64,7 @@ export function openCutoverHandoff({bufferDir,journalDir,app,authorize}){
 // restart. The caller must retain that mode until transition is verified.
 export function createHandoffTargetGate({bufferDir,journalDir,app,authorize,continueServing=authorize,accept,handleCard}){
  if(typeof accept!=='function'||typeof handleCard!=='function'||typeof continueServing!=='function')throw Error('接收入口无效');
- const buffer=openCutoverBuffer(bufferDir),handoff=openCutoverHandoff({bufferDir,journalDir,app,authorize});let paused=true;
+ const buffer=openCutoverBuffer(bufferDir),handoff=openCutoverHandoff({bufferDir,journalDir,app,authorize});let paused=true,rollingBack=handoff.isRollingBack();
  function ordered(){
   const events=buffer.list(),states=new Map(handoff.list().map(x=>[x.messageId,x.state])),groups=new Map();
   for(const entry of events){const m=entry.event.message,group=groups.get(m.chat_id)||[];group.push({id:m.message_id,time:Number(m.create_time),state:states.get(m.message_id)});groups.set(m.chat_id,group)}
@@ -74,12 +77,15 @@ export function createHandoffTargetGate({bufferDir,journalDir,app,authorize,cont
  return {
   get paused(){return paused},
   get wasOpened(){return handoff.wasOpened()},
+  get rollingBack(){return rollingBack},
+  beginRollback(){if(authorize()!==true)throw Error('回退未获授权');paused=true;rollingBack=true;handoff.markRollback();return {paused:true,rollingBack:true}},
   message(event){if(paused){buffer.capture(app,event);return}if(continueServing()!==true)throw Error('共享锁不可核验，暂不接收消息');return accept(event)},
   card(event){return paused||continueServing()!==true?{toast:{type:'info',content:'服务正在切换，请稍后重新操作。'}}:handleCard(event)},
   list(){return handoff.list()},
-  attempt(messageId){if(!paused)throw Error('接收门已打开');const groups=ordered(),group=[...groups.values()].find(items=>items.some(x=>x.id===messageId));if(!group||group.find(x=>!['invoked','resolved'].includes(x.state))?.id!==messageId)throw Error('请先核查并按会话顺序交接');return handoff.attempt(messageId,accept)},
+  attempt(messageId){if(rollingBack)throw Error('已进入回退，不能尝试向新版交接');if(!paused)throw Error('接收门已打开');const groups=ordered(),group=[...groups.values()].find(items=>items.some(x=>x.id===messageId));if(!group||group.find(x=>!['invoked','resolved'].includes(x.state))?.id!==messageId)throw Error('请先核查并按会话顺序交接');return handoff.attempt(messageId,accept)},
   resolve(messageId,proof){if(!paused)throw Error('接收门已打开');ordered();return handoff.resolve(messageId,proof)},
   resume(){
+   if(rollingBack)throw Error('已进入回退，不能重新打开接收门');
    if(!paused||authorize()!==true)throw Error('交接状态或授权不可核验');
    ordered();const pending=handoff.list().filter(e=>e.state!=='resolved');if(pending.length)throw Error('还有未交接或待核查消息，不能打开接收门');
    if(authorize()!==true)throw Error('交接授权已变化');handoff.markOpened();if(authorize()!==true)throw Error('交接授权已变化');paused=false;return {paused:false};

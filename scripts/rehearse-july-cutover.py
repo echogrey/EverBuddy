@@ -108,9 +108,11 @@ try:
  for msg in ['om_old','om_new']:
   rc,res=post(nu,nt,'/api/cutover',{'action':'resolve','messageId':msg,'outcome':'handled','evidence':'mock:'+msg});assert rc==200,('resolve',res)
  rc,res=post(nu,nt,'/api/cutover',{'action':'resume','reviewedDisconnectWindow':True});assert rc==200 and not res['paused'],('resume',res)
+ rc,res=post(nu,nt,'/api/cutover',{'action':'beginRollback'});assert rc==200 and res['paused'] and res['rollingBack'],('pause target for rollback',res)
+ rc,_=post(nu,nt,'/api/cutover',{'action':'resume','reviewedDisconnectWindow':True});assert rc==400,'rollback target reopened'
  stop(np)
  backup_command('backup',after);delta=backup_command('compare',before,after)['areas']
- assert delta['applicationState']['changed']==1 and delta['cutover']['added']==7,('rollback delta',delta)
+ assert delta['applicationState']['changed']==1 and delta['cutover']['added']==8,('rollback delta',delta)
  op2,ou2,ot2=start(old,oldport);rc,back=post(ou2,ot2,'/api/cutover',{'action':'status'});assert rc==200 and back['active'] and back['buffered']==2,('rollback state',back)
  rc,cancel=post(ou2,ot2,'/api/cutover',{'action':'cancel'});assert rc==400,'unsafe old resume accepted'
  print(json.dumps({'activeReviewBlocked':True,'oldGatedAndBuffered':True,'sharedLockPreventedOverlap':True,'targetCapturedBoth':True,'orderedOnce':True,'unverifiedBlocked':True,'fakeResponses':2,'targetResumed':True,'rollbackBackupDelta':delta,'rollbackOldPaused':True,'rollbackBlockedByBuffer':True,'rollbackComplete':False,'realFeishuUsed':False,'productionTouched':False}))
