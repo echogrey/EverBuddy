@@ -17,7 +17,7 @@ for dst,src in [(old,legacy),(target,base)]:
   source=os.path.join(src,d)
   if os.path.isdir(source):shutil.copytree(source,os.path.join(dst,d),symlinks=True)
  os.mkdir(os.path.join(dst,'config'),0o700);os.makedirs(os.path.join(dst,'.private/apps'),mode=0o700);os.makedirs(os.path.join(dst,'.private/main'),mode=0o700);os.symlink(os.path.join(base,'node_modules'),os.path.join(dst,'node_modules'))
-for name in ['main.mjs','center.mjs','cutover-buffer.mjs','legacy-cutover-controller.mjs','legacy-review-cutover.mjs','legacy-cutover-seal.mjs','service-lock.mjs']:shutil.copy2(os.path.join(stage,name),os.path.join(old,'src',name))
+for name in ['main.mjs','center.mjs','cutover-buffer.mjs','cutover-handoff.mjs','legacy-cutover-controller.mjs','legacy-review-cutover.mjs','legacy-cutover-seal.mjs','service-lock.mjs']:shutil.copy2(os.path.join(stage,name),os.path.join(old,'src',name))
 # The legacy implementation contains machine-specific absolute paths. Redirect all
 # such references inside the test copy, including paths not used in this run.
 for current,dirs,files in os.walk(os.path.join(old,'src'),followlinks=False):
@@ -47,7 +47,7 @@ for dst in [old,target]:
   assert s.count(real)==1;s=s.replace(real,"const directory={identities:{june:{feishuOpenId:'ou_owner'}}};const ownerId='ou_owner';")
  open(main,'w').write(s)
  event='om_old' if dst==old else 'om_new';timestamp=100 if dst==old else 200
- trigger="process.on('SIGUSR1',()=>d.handles['im.message.receive_v1'](event))" if dst==old else "d.handles['im.message.receive_v1'](event);process.on('SIGUSR1',()=>d.handles['im.message.receive_v1']({...event,message:{...event.message,message_id:'om_live'}}));process.on('SIGUSR2',()=>d.handles['im.message.receive_v1']({...event,message:{...event.message,message_id:'om_waiting'}}))"
+ trigger="process.on('SIGUSR1',()=>d.handles['im.message.receive_v1'](event))" if dst==old else "d.handles['im.message.receive_v1'](event);process.on('SIGUSR1',()=>d.handles['im.message.receive_v1']({...event,message:{...event.message,message_id:'om_live',create_time:'300'}}));process.on('SIGUSR2',()=>d.handles['im.message.receive_v1']({...event,message:{...event.message,message_id:'om_waiting',create_time:'400'}}))"
  fake="export const LoggerLevel={error:0};export class Client{async request(){return {code:0,bot:{open_id:'ou_bot',app_name:'fake'}}}};export class EventDispatcher{constructor(){this.handles={}}register(h){this.handles=h;return this}};export class WSClient{constructor(){this.state='disconnected'}getConnectionStatus(){return {state:this.state}}async start({eventDispatcher:d}){this.state='connected';const event={message:{message_id:'"+event+"',chat_id:'oc_chat',chat_type:'p2p',message_type:'text',create_time:'"+str(timestamp)+"',content:JSON.stringify({text:'/ping'})},sender:{sender_type:'user',sender_id:{open_id:'ou_owner'}}};"+trigger+"}close(){this.state='disconnected'}}"
  open(os.path.join(dst,'src/fake-lark.mjs'),'w').write(fake)
  open(os.path.join(dst,'src/feishu.mjs'),'w').write("import fs from 'node:fs';import path from 'node:path';export class Feishu{constructor(o){Object.assign(this,o)}async request(route,options={}){if(options.method==='POST'){fs.appendFileSync(path.join(this.root,'fake-sends.log'),'sent\\n');const hold=path.join(this.root,'hold-test-send');while(fs.existsSync(hold))await new Promise(resolve=>setTimeout(resolve,20));}return {message_id:'om_fake_reply',items:[]}}} export function documentId(x){return x} export function outputFile(root,name){return name}")
@@ -140,7 +140,22 @@ try:
  assert rows['om_old']['resolution']=={'outcome':'handled','evidence':'mock:om_old'} and rows['om_new']['disposition']=='verify_recorded_resolution',rows
  op2,ou2,ot2=start(old,oldport);rc,back=post(ou2,ot2,'/api/cutover',{'action':'status'});assert rc==200 and back['active'] and back['buffered']==4,('rollback state',back)
  rc,cancel=post(ou2,ot2,'/api/cutover',{'action':'cancel'});assert rc==400,'unsafe old resume accepted'
- print(json.dumps({'activeReviewBlocked':True,'oldGatedAndBuffered':True,'sharedLockPreventedOverlap':True,'targetCapturedBoth':True,'orderedOnce':True,'unverifiedBlocked':True,'fakeResponses':3,'rollbackDrained':True,'rollbackInventoryVerified':True,'targetResumed':True,'rollbackBackupDelta':delta,'rollbackOldPaused':True,'rollbackBlockedByBuffer':True,'rollbackComplete':False,'realFeishuUsed':False,'productionTouched':False}))
+ rc,_=post(ou2,ot2,'/api/cutover',{'action':'finishRollback','reconciledState':True,'reviewedDisconnectWindow':True});assert rc==400,'pending buffer allowed rollback completion'
+ for msg in ['om_old','om_new','om_live']:
+  rc,result=post(ou2,ot2,'/api/cutover',{'action':'reconcileRollback','messageId':msg,'outcome':'not_required','evidence':'mock:'+msg,'reviewedHandoff':True});assert rc==200 and result['resolved'],('skip confirmed message',msg,result)
+ rc,result=post(ou2,ot2,'/api/cutover',{'action':'reconcileRollback','messageId':'om_waiting','outcome':'replay','evidence':'mock:verified_unclaimed','reviewedHandoff':True});assert rc==200 and result['invoked'],('return buffered message',result)
+ old_sends=os.path.join(old,'fake-sends.log')
+ for _ in range(100):
+  if os.path.exists(old_sends) and open(old_sends).read().count('sent')==1:break
+  time.sleep(.05)
+ assert os.path.exists(old_sends) and open(old_sends).read().count('sent')==1,'legacy replay count differs'
+ stop(op2);op2,ou2,ot2=start(old,oldport)
+ rc,_=post(ou2,ot2,'/api/cutover',{'action':'reconcileRollback','messageId':'om_waiting','outcome':'replay','evidence':'mock:repeat','reviewedHandoff':True});assert rc==400,'legacy replay repeated after restart'
+ rc,result=post(ou2,ot2,'/api/cutover',{'action':'resolveRollback','messageId':'om_waiting','outcome':'handled','evidence':'mock:old_reply'});assert rc==200 and result['resolved'],result
+ rc,result=post(ou2,ot2,'/api/cutover',{'action':'finishRollback','reconciledState':True,'reviewedDisconnectWindow':True});assert rc==200 and result['active'] is False,result
+ os.kill(op2.pid,signal.SIGUSR1);time.sleep(.2)
+ assert open(old_sends).read().count('sent')==1,'a skipped message was sent again after reopening'
+ print(json.dumps({'activeReviewBlocked':True,'oldGatedAndBuffered':True,'sharedLockPreventedOverlap':True,'targetCapturedBoth':True,'orderedOnce':True,'unverifiedBlocked':True,'fakeResponses':3,'rollbackDrained':True,'rollbackInventoryVerified':True,'targetResumed':True,'rollbackBackupDelta':delta,'rollbackOldPaused':True,'rollbackBlockedByBuffer':True,'syntheticMessageRollbackComplete':True,'realFeishuUsed':False,'productionTouched':False}))
 finally:
  for p in processes:
   if p.poll() is None:stop(p)

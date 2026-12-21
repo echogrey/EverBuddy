@@ -42,11 +42,12 @@ export function openCutoverHandoff({bufferDir,journalDir,app,authorize}){
   markRollback:()=>markPhase('rollback'),
   list(){return entries().map(e=>({messageId:e.event.message.message_id,chatId:e.event.message.chat_id,state:state(e)}));},
   inspect(){return entries().map(e=>({messageId:e.event.message.message_id,chatId:e.event.message.chat_id,...state(e,true)}));},
-  attempt(messageId,accept){
+  attempt(messageId,accept,{evidence}={}){
    if(typeof accept!=='function'||authorize()!==true)throw Error('交接未获授权或单消费者状态不可核验');
+   if(evidence!==undefined&&(typeof evidence!=='string'||!/^[A-Za-z0-9:_.-]{1,200}$/.test(evidence)))throw Error('交接证据无效');
    const matches=entries().filter(e=>e.event.message.message_id===messageId);if(matches.length!==1)throw Error('缓冲消息不唯一');const entry=matches[0];
    if(state(entry)!=='not_attempted')throw Error('消息已尝试交接，必须核查，不能自动重试');
-   const record={format:'everbuddy-handoff-v1',app,messageId,digest:entry.digest},k=key(entry);
+   const record={format:'everbuddy-handoff-v1',app,messageId,digest:entry.digest,...(evidence===undefined?{}:{evidence})},k=key(entry);
    writeExclusive(path.join(dir,k+'.attempt.json'),record);
    if(authorize()!==true)throw Error('交接授权已变化，须核查');
    const result=accept(entry.event);if(result&&typeof result.then==='function')throw Error('接收入口必须同步，须核查');

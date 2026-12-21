@@ -15,6 +15,27 @@ function fixture(t){
 }
 const event=id=>({message:{message_id:id,chat_id:'oc_chat'},sender:{sender_id:{open_id:'ou_owner'}}});
 
+test('rollback leaves an interrupted replay unresolved and blocks reopening when another event arrives',t=>{
+ const f=fixture(t),seen={},app=f.args.apps.get('main');app.store={data:{seen}};
+ const args={...f.args,holdsLock:()=>true};
+ const bind=controller=>controller.register('main',{
+  message:()=>{throw Error('interrupted before claim')},card:()=>({}),claim:id=>{seen[id]=1},
+ });
+ const controller=createLegacyCutoverController(args);bind(controller);controller.begin();controller.seal();
+ controller.message('main',event('om_first'));
+ const input={messageId:'om_first',outcome:'replay',reviewedHandoff:true,evidence:'checked:1'};
+ assert.throws(()=>controller.reconcileRollback(input),/interrupted/);
+ const restarted=createLegacyCutoverController(args);bind(restarted);restarted.confirmStartupStopped();
+ assert.equal(restarted.rollbackStatus()[0].state,'uncertain');
+ assert.throws(()=>restarted.reconcileRollback(input),/不能自动重试/);
+ const finish={reconciledState:true,reviewedDisconnectWindow:true};
+ assert.throws(()=>restarted.finishRollback(finish),/未核查/);
+ restarted.resolveRollback({messageId:'om_first',outcome:'not_required',evidence:'checked:2'});
+ restarted.message('main',{...event('om_later'),message:{message_id:'om_later',chat_id:'oc_other'}});
+ assert.throws(()=>restarted.finishRollback(finish),/未核查/);
+ assert.equal(restarted.status().active,true);
+});
+
 test('begin gates new messages and does not claim idle while old work is active',t=>{
  const f=fixture(t);f.bot.pending.add('old');f.controller.message('main',event('om_before'));const started=f.controller.begin();assert.equal(started.active,true);assert.equal(started.idle,false);assert.equal(f.scheduler.stopped,true);assert.equal(f.bot.quotaQueue.stopped,true);
  f.controller.message('main',event('om_during'));assert.deepEqual(f.accepted,['om_before']);assert.equal(f.controller.status().buffered,1);assert.match(f.controller.card('main',{}).toast.content,/稍后/);f.bot.pending.clear();assert.equal(f.controller.status().idle,true);assert.throws(()=>f.controller.cancel(),/缓冲消息/);

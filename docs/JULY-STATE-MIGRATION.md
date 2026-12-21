@@ -31,7 +31,7 @@ node scripts/migrate-july-state.mjs verify /absolute/path/to/new-staging
 
 旧服务切换状态中的 `readyForMigration` 同时要求已观察队列空闲、调度和重试已停止，且旧审核记录没有有效待审或不明状态。准备就绪后，在旧服务切换控制接口执行 `seal`；控制器在写入受保护的封存记录前后重新检查准备状态。显式启用切换模式的新服务在持有共享锁后，必须找到与旧切换标记、应用和缓冲目录匹配的封存记录，并重新检查旧审核；缺失或不匹配时拒绝启动。空缓冲且已排空的切换可取消，取消会移除封存记录。
 
-上述检查不约束绕过共享锁的其他进程，也不能证明外部写入或断线消息已处理；实际操作仍须核对并停止所有写入者。隔离演练发现新版处理后旧版仍保留缓冲，回退及新版产生的状态对账尚未完成，不能据此进行生产切换。
+上述检查不约束绕过共享锁的其他进程，也不能证明外部写入或断线消息已处理。实际操作仍须核对并停止所有写入者。隔离演练覆盖旧缓冲的处置。生产回退仍须确认新版产生的配置、审核、任务、记忆和外部操作，并核对飞书断线窗口。
 
 试运行前后各保存一份停写后的新版状态备份，可用 `node scripts/state-backup.mjs compare <试运行前备份> <试运行后备份>` 比较。命令先验证两个备份，再按类别统计新增、移除和变更的文件。`applicationState` 涵盖应用状态中的消息认领、审核和任务，`schedulesAndProactive` 涵盖调度与主动聊天。用差异缩小逐项核对范围，并另查飞书回执、安装目录外的工作区以及独立保存的切换缓冲。快照中缺少差异无法证明外部操作未发生，文件变动也不证明操作成功。
 
@@ -49,7 +49,9 @@ node scripts/migrate-july-state.mjs verify /absolute/path/to/new-staging
 
 切换模式的本机管理接口使用中心现有的来源和令牌校验。`/api/cutover` 的 `status` 返回各消息标识与状态；`attempt` 按会话顺序尝试指定 `messageId`；`resolve` 接收同一 `messageId`、`outcome`（`handled` 或 `not_required`）和只含字母、数字、冒号、点、下划线或短横线的 `evidence` 标识。仅在独立核实任务记录及实际送达、或确认该消息无需处理后才记录依据；`invoked` 不是完成。全部消息已核查且实际对账飞书断线窗口后，`resume` 还需显式 `reviewedDisconnectWindow: true`。这些声明不会被接口独立验证。切换模式下正常管理写入被阻止；开门也不启动调度或重试。目前从该模式退出、任务逐项启用及出现不明状态时的完整生产回退流程尚未验收，不应直接据此切换。
 
-在 macOS 上可运行 `python3 scripts/rehearse-july-cutover.py <旧程序绝对路径> <已校验草案目录>`，以独立临时目录、虚构身份、模拟飞书和禁用调度演练旧版关门、共享锁交接与新版开门。脚本会先验证草案属于当前旧源码，运行结束停止测试进程；不会连接真实飞书或修改生产目录。临时目录含源码副本和虚构测试数据，不含真实凭证或记忆，运行后由系统临时目录保留。当前演练会验证旧版回退时因缓冲非空而安全阻止，输出 `rollbackComplete: false`；它不是完整回退方案或真实环境验收。
+核对两边的停写备份、消息与飞书回执后，以切换适配版启动旧服务。持有共享锁的旧服务保持接收门关闭。在旧版的 `/api/cutover` 中，`reconcileRollback` 要求 `messageId`、`outcome`、独立核查的 `evidence` 编号和 `reviewedHandoff: true`。选择 `not_required` 会登记防重而不运行消息。选择 `replay` 会按会话顺序登记一次交接尝试后调用旧处理入口。用 `rollbackStatus` 检查记录，等待排空并核对实际结果，再用 `resolveRollback` 记录 `handled` 或 `not_required`。状态不明须先独立核查。最后确认状态和断线窗口，调用 `finishRollback`，传 `reconciledState: true` 和 `reviewedDisconnectWindow: true`。只在所有当前缓冲都已核查且旧版已登记防重时重新开放。判断和证据由操作人提供，接口无法代替飞书回执核对。
+
+在 macOS 上可运行 `python3 scripts/rehearse-july-cutover.py <旧程序绝对路径> <已校验草案目录>`，以独立临时目录、虚构身份、模拟飞书和禁用调度演练旧版关门、共享锁交接、新版开门和退回旧版。脚本先验证草案属于当前旧源码，运行结束停止测试进程。`syntheticMessageRollbackComplete: true` 表示在模拟飞书中验证了已处理消息防重、未处理消息交回一次、重启后拒绝重放以及旧版重新开放。正式数据和真实飞书仍需另行验收。
 
 `scripts/prepare-legacy-cutover.mjs` 可为对应的旧程序生成独立的适配草案，不改写旧程序、不停止服务。先用 `node scripts/prepare-legacy-cutover.mjs inspect <旧程序绝对路径>` 获取入口文件和整个源码树的哈希；将完整输出作为 `expected`，与旧程序绝对路径 `sourceRoot` 一起写入私有 JSON 文件，再运行 `node scripts/prepare-legacy-cutover.mjs prepare <JSON 路径> <不存在的独立草案目录>`。生成后用 `node scripts/prepare-legacy-cutover.mjs verify <草案目录>` 检查草案文件和当前旧程序源码树是否仍与检查时一致。草案含原始和修改后的源码，应放在不上传的私有目录；如旧入口结构不匹配、文件发生变化或校验失败，须重新检查，不能强行安装。此工具只准备草案，不能代替生产部署、完整切换或回退验证。
 
