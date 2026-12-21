@@ -2,3 +2,13 @@ import test from 'node:test';import assert from 'node:assert/strict';import fs f
 function fixture(t){const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'buddy-artifacts-')));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const source=path.join(root,'source'),destination=path.join(root,'stage');fs.mkdirSync(path.join(source,'artifacts/incoming/group'),{recursive:true});fs.mkdirSync(path.join(source,'artifacts/generated'));fs.writeFileSync(path.join(source,'artifacts/incoming/group/image.png'),Buffer.from([1,2,3]));fs.writeFileSync(path.join(source,'artifacts/generated/picture.png'),Buffer.from([4,5]));return {root,source,destination};}
 test('stages and verifies attachment bytes in their original relative locations',t=>{const f=fixture(t);assert.deepEqual(migrateJulyArtifacts({sourceRoot:f.source,destination:f.destination}),{files:2,bytes:5});assert.deepEqual(verifyJulyArtifacts(f.destination),{verified:true,files:2});assert.deepEqual(fs.readFileSync(path.join(f.destination,'artifacts/incoming/group/image.png')),Buffer.from([1,2,3]));fs.writeFileSync(path.join(f.destination,'artifacts/generated/picture.png'),'changed');assert.throws(()=>verifyJulyArtifacts(f.destination),/校验失败/);});
 test('refuses active service, existing destinations and symlinks',t=>{const f=fixture(t);fs.mkdirSync(path.join(f.source,'.private'));fs.writeFileSync(path.join(f.source,'.private/service.lock'),String(process.pid));assert.throws(()=>migrateJulyArtifacts({sourceRoot:f.source,destination:f.destination}),/仍在运行/);fs.unlinkSync(path.join(f.source,'.private/service.lock'));fs.symlinkSync(path.join(f.source,'artifacts/generated/picture.png'),path.join(f.source,'artifacts/link'));assert.throws(()=>migrateJulyArtifacts({sourceRoot:f.source,destination:f.destination}),/软链接/);fs.unlinkSync(path.join(f.source,'artifacts/link'));fs.mkdirSync(f.destination);assert.throws(()=>migrateJulyArtifacts({sourceRoot:f.source,destination:f.destination}),/新目录/);});
+test('canonicalizes a destination parent alias while keeping source overlap and dangling targets blocked',t=>{
+ const f=fixture(t),alias=path.join(f.root,'alias'),sourceAlias=path.join(f.root,'source-alias');
+ fs.symlinkSync(f.root,alias);fs.symlinkSync(f.source,sourceAlias);
+ const nested=path.join(sourceAlias,'nested');
+ assert.throws(()=>migrateJulyArtifacts({sourceRoot:f.source,destination:nested}),/独立/);
+ const dangling=path.join(alias,'dangling');fs.symlinkSync(path.join(f.root,'missing'),dangling);
+ assert.throws(()=>migrateJulyArtifacts({sourceRoot:f.source,destination:dangling}),/新目录/);
+ migrateJulyArtifacts({sourceRoot:f.source,destination:path.join(alias,'stage')});
+ assert.deepEqual(verifyJulyArtifacts(f.destination),{verified:true,files:2});
+});
