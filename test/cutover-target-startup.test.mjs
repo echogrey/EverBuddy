@@ -38,7 +38,23 @@ test('target startup gates events and requires evidence after a restart',async t
  const normal=JSON.parse(fs.readFileSync(promotion.destination));
  assert.equal(normal.cutoverTarget,undefined);assert.deepEqual(normal.legacyConsumerLock,c.legacyConsumerLock);
  assert(normal.schedules.every(j=>!j.enabled));
- assert.deepEqual(JSON.parse(fs.readFileSync(path.join(target,'config/buddy.json'))).cutoverTarget,c.cutoverTarget);
+ const installed=path.join(target,'config/buddy.json');
+ assert.deepEqual(JSON.parse(fs.readFileSync(installed)).cutoverTarget,c.cutoverTarget);
+ // Start the accepted configuration in the same isolated process fixture with normal producers.
+ fs.writeFileSync(installed,JSON.stringify(normal));
+ const producerGuard="Scheduler.prototype.start=function(){throw Error('unexpected scheduler start')};QuotaQueue.prototype.start=function(){throw Error('unexpected retry start')};";
+ assert(source.includes(producerGuard));fs.writeFileSync(main,source.replace(producerGuard,''));
+ const sdk=path.join(target,'src/fake-lark.mjs'),trialSdk=fs.readFileSync(sdk,'utf8');
+ fs.writeFileSync(sdk,trialSdk.replace('om_mock','om_after_promotion'));
+ token=await start();
+ const normalState=await (await fetch(baseUrl+'/api/state')).json();
+ assert(normalState.config.apps.find(a=>a.id==='main').enabled);assert(normalState.config.schedules.every(j=>!j.enabled));
+ assert.equal((await post(token,{action:'status'})).status,400);
+ assert.equal(fs.readFileSync(path.join(old,'.private/service.lock'),'utf8'),String(child.pid));
+ assert(Object.hasOwn(JSON.parse(fs.readFileSync(path.join(target,'.private/main/state.json'))).seen,'om_after_promotion'));
+ await stop();
+ // Restore the trial fixture and verify the alternative rollback path separately.
+ fs.writeFileSync(installed,JSON.stringify(c));fs.writeFileSync(main,source);fs.writeFileSync(sdk,trialSdk);
  token=await start();
  assert.deepEqual((await post(token,{action:'beginRollback'})).body,{paused:true,rollingBack:true});await stop();
  assert.throws(()=>prepareJulyPromotion({...promotion,destination:path.join(root,'blocked.json')}),/已进入回退/);
