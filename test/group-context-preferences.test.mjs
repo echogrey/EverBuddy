@@ -34,3 +34,23 @@ test('revoked group skill or a role change starts a fresh execution thread',asyn
  await agent.run('first',options);await agent.run('same',{...options,threadId:'group-thread'});c.groupAccess[0].skills=['weather'];await agent.run('revoked',{...options,threadId:'group-thread'});await agent.run('member',{...options,threadId:'group-thread',sender:{type:'user',groupRole:'member'}});
  assert.deepEqual(calls,['start','resume','start','start']);
 });
+
+test('group prompts distinguish caller-scoped document authorization from Feishu editing rights',async()=>{
+ const c=JSON.parse(fs.readFileSync(new URL('../config/buddy.example.json',import.meta.url),'utf8'));
+ const chat='document-scope-'+process.pid;
+ c.policies.group.documentWrite=true;
+ c.groupAccess=[{app:'main',chat,membersMode:'all',admins:[],members:[],bots:['slo'],skills:['feishu-documents'],documentWriteAccess:'owner'}];
+ const prompts=[];
+ const agent=createAgent('main','token',{
+  loadSettings:()=>c,syncAuth:()=>{},
+  makeCodex:()=>({startThread:()=>({runStreamed:async input=>{
+   prompts.push(JSON.parse(input[0].text));
+   return {events:(async function*(){yield {type:'item.completed',item:{type:'agent_message',text:'ok'}};yield {type:'turn.completed'}})()};
+  }})}),
+ });
+ for(const sender of [{id:'slo',type:'bot'},{id:'member',type:'user'},{id:'owner',type:'user',owner:true}]){
+  await agent.run('检查是否可以通过 EverBuddy 追加本群文档',{chatType:'group',chatId:chat,sender});
+ }
+ assert.deepEqual(prompts.map(p=>p.groupFolderAppendAllowed),[false,false,true]);
+ assert.match(prompts[0].groupDocumentPermissionRules,/不能说明发起人在飞书客户端的直接编辑权限/);
+});
