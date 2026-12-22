@@ -8,6 +8,7 @@
     "smoke": "node scripts/smoke.mjs",
     "pair": "node scripts/pair-code.mjs",
     "service": "node scripts/service.mjs",
+    "postinstall": "node scripts/prepare-codex-sdk.mjs",
     "setup": "node scripts/setup.mjs",
     "package": "node scripts/package.mjs"
   },

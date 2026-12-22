@@ -73,3 +73,17 @@ test('a drained service is not ready to migrate while an active or uncertain leg
  fs.writeFileSync(file,JSON.stringify({draft:{state:'uncertain',createdAt:0}}));assert.equal(f.controller.status().readyForMigration,false);
 });
 test('cancelling an empty sealed handoff removes the seal and restarts producers',t=>{const f=fixture(t);f.controller.begin();f.controller.seal();assert.deepEqual(f.controller.cancel(),{active:false});assert.equal(fs.readdirSync(f.args.privateDir).some(x=>x.startsWith('cutover-sealed-')),false);assert.equal(f.scheduler.stopped,false)});
+
+test('a verified empty rollback reopens without a pre-existing journal',t=>{
+ const f=fixture(t);
+ f.args.apps.get('main').store={data:{seen:{}}};
+ const controller=createLegacyCutoverController({...f.args,holdsLock:()=>true});
+ f.register(controller);
+ controller.begin();
+ controller.seal();
+ assert.equal(fs.readdirSync(f.args.privateDir).some(name=>name.startsWith('cutover-rollback-')),false);
+ assert.deepEqual(controller.finishRollback({reconciledState:true,reviewedDisconnectWindow:true}),{active:false});
+ controller.message('main',event('om_after'));
+ assert.deepEqual(f.accepted,['om_after']);
+ assert.equal(f.scheduler.stopped,false);
+});

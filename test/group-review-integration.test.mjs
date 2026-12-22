@@ -104,3 +104,48 @@ test('owner-host MCP passes the existing-image operation separately from the rem
  const transport=new StdioClientTransport({command:process.execPath,args:[path.join(root,'src/feishu-mcp.mjs')],env:{PATH:process.env.PATH,HOME:root,BUDDY_APP:'main',BUDDY_CHAT_ID:'group',BUDDY_CHAT_TYPE:'group',BUDDY_USER_ID:'owner',BUDDY_SENDER_TYPE:'user',BUDDY_OWNER:'true',BUDDY_OWNER_HOST:'true',BUDDY_REQUEST_PLAN:'true',BUDDY_MEMORY_CONTEXT:'ctx',BUDDY_BROKER_TOKEN:'cap',BUDDY_CENTER_PORT:String(server.address().port)}}),client=new Client({name:'test',version:'1'});await client.connect(transport);t.after(()=>client.close());await client.callTool({name:'set_task_plan',arguments:{steps:[{id:'combo',goal:'prepare',kind:'action',executor:'slo'}]}});
  const result=await client.callTool({name:'prepare_group_image_schedule_review',arguments:{prompt:'draw',name:'reminder',reminder_text:'hello',timezone:'Asia/Singapore',run_at:'2030-01-01T00:00:00Z',media,task_step_id:'combo'}});assert.equal(result.isError,undefined);assert.equal(prepared,1);
 });
+
+test('group review preserves verified native mentions through broker approval',async t=>{
+ const {resolveStableMentionDraft}=await import('../src/group-mention-directory.mjs');
+ const ownerDirectory=fs.realpathSync(os.tmpdir());
+ const config=JSON.parse(fs.readFileSync(new URL('../config/buddy.example.json',import.meta.url)));
+ config.groupAccess=[{app:'main',chat:'group',membersMode:'owner',admins:['owner'],members:[],bots:[],
+  ownerRuntimeEnabled:true,ownerRuntimeDirectory:ownerDirectory}];
+ const store={data:{users:['owner'],groups:['group']},save(){}};
+ const previews=[],deliveries=[];
+ const targets=[{id:'ou_june',name:'June',aliases:['绵羊'],type:'user'}];
+ let currentTargets=targets;
+ const queue=createGroupReviewQueue({store,app:'main',privateChatFor:()=> 'private',authorizeGroup:()=>true,
+  authorizeMentions:d=>d.ownerHostDirectory===ownerDirectory&&d.mentions[0].id==='ou_june',
+  sendPrivate:async(_chat,content)=>{previews.push(content);return {message_id:'preview',deliveryVerified:true}},
+  sendGroupMention:async(chat,content,mentions)=>{deliveries.push({chat,content,mentions});return {message_id:'sent',deliveryVerified:true}},
+  sendGroup:async()=>assert.fail('A native mention must not use the plain message sender'),
+ });
+ const context={scope:{app:'main',chat:'group',type:'group'},owner:true,senderType:'user',senderId:'owner',
+  sourceId:'message',ownerHostDirectory:ownerDirectory,originalText:'先发我私聊审核，确认后通知绵羊'};
+ context.resolveReviewedMentions=text=>resolveStableMentionDraft({
+  text,request:context.originalText,initialTargets:targets,currentTargets,
+ });
+ const server=startCenter({apps:new Map([['main',{store,groupReviews:queue}]]),scheduler:{state:{}},brokerToken:'cap',
+  memoryRequests:new Map([['ctx',context]]),loadConfig:()=>config,saveConfig:()=>{},port:0});
+ await once(server,'listening');
+ t.after(()=>server.close());
+ const call=content=>fetch('http://127.0.0.1:'+server.address().port+'/internal/group-review',{
+  method:'POST',headers:{'Content-Type':'application/json','X-Buddy-Capability':'cap'},
+  body:JSON.stringify({context:'ctx',content}),
+ });
+ currentTargets=[];
+ assert.equal((await call('[[mention:绵羊]] 验收提及')).status,400);
+ currentTargets=targets;
+ assert.equal((await call('[[mention:其他人]] 验收提及')).status,400);
+ assert.deepEqual(previews,[]);
+ const ready=await call('[[mention:绵羊]] 验收提及');
+ assert.equal(ready.status,200);
+ const {id}=await ready.json();
+ assert.match(previews[0],/将原生提及：June/);
+ assert.doesNotMatch(previews[0],/\[\[mention:/);
+ assert.deepEqual(deliveries,[]);
+ await queue.approve({scope:{app:'main',chat:'private',type:'private'},senderId:'owner',senderType:'user',
+  owner:true,originalText:'确认发送 '+id},id);
+ assert.deepEqual(deliveries,[{chat:'group',content:'June 验收提及',mentions:targets}]);
+});

@@ -23,7 +23,7 @@ export function authorizeTool(config,context,name,args={}){
  if(name==='prepare_group_image_cancel_review'){authorizeTool(config,context,'cancel_reminder');authorizeTool(config,context,'generate_and_send_image');if(args.media?.kind==='archive')authorizeTool(config,context,'save_group_image');if(args.media?.kind==='document_image')authorizeTool(config,context,'insert_document_image');}
  if(name==='prepare_group_reminder_cancel_review')authorizeTool(config,context,'cancel_reminder');
  if(name==='prepare_group_image_schedule_review'){authorizeTool(config,context,'generate_and_send_image');authorizeTool(config,context,'create_scheduled_task');}
- if(name==='prepare_group_review_composite'){if(args.media?.kind==='archive')authorizeTool(config,context,'save_group_image');if(args.media?.kind==='document_image')authorizeTool(config,context,'insert_document_image');if(args.schedule)authorizeTool(config,context,'create_scheduled_task');if(args.cancelReminderId)authorizeTool(config,context,'cancel_reminder');}
+ if(name==='prepare_group_review_composite'){if(args.card)authorizeTool(config,context,'send_interactive_card');if(args.media?.kind==='archive')authorizeTool(config,context,'save_group_image');if(args.media?.kind==='document_image')authorizeTool(config,context,'insert_document_image');if(args.schedule)authorizeTool(config,context,'create_scheduled_task');if(args.cancelReminderId)authorizeTool(config,context,'cancel_reminder');}
  if(name==='prepare_group_document_image_review')authorizeTool(config,context,'insert_document_image');
  if(name==='prepare_group_archive_review')authorizeTool(config,context,'save_group_image');
  if(name==='prepare_group_document_create_review')authorizeTool(config,context,'create_document');

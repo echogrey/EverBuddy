@@ -83,7 +83,7 @@ export function createLegacyCutoverController({privateDir,apps,pool,getScheduler
   },
   finishRollback({reconciledState,reviewedDisconnectWindow}={}){
    if(reconciledState!==true||reviewedDisconnectWindow!==true||!status().idle)throw Error('须先核对状态、断线窗口及运行任务');
-   const {app,journal}=rollbackJournal();
+   const {app,journal}=rollbackJournal({create:true});
    const seen=apps.get(app)?.store?.data?.seen;
    if(!seen||journal.list().some(row=>row.state!=='resolved'||!Object.hasOwn(seen,row.messageId)))throw Error('仍有未核查或未登记防重的缓冲消息');
    // Removing the active marker commits the transition. Preserve buffer and journal for audit.
