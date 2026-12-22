@@ -45,3 +45,25 @@ test('group image input cannot cross application scopes for the same chat',async
  const dir=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'buddy-image-app-')));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));const one=incomingScope(dir,'main','group'),two=incomingScope(dir,'other','group');fs.mkdirSync(one,{recursive:true});fs.mkdirSync(two,{recursive:true});const image=path.join(one,'image.png');fs.writeFileSync(image,Buffer.from([137,80,78,71,13,10,26,10]));const c=config(),broker={connect:async()=>{},list:async()=>[],close:async()=>{}};const make=appId=>createGroupMemberAgent({appId,appRoot:dir,getSettings:()=>c,makeBroker:()=>broker,makeContainer:()=>({run:async()=>({answer:'ok',tool:'',arguments_json:'{}'})})});assert.equal(await make('main').run('image',{...options(),images:[image]}),'ok');c.groupAccess[0].app='other';await assert.rejects(make('other').run('image',{...options(),images:[image]}),/不属于当前群/);
 });
 test('member agent forwards completed container usage without changing its answer',async()=>{const observed=[],broker={connect:async()=>{},list:async()=>[],close:async()=>{}},agent=createGroupMemberAgent({getSettings:config,makeBroker:()=>broker,makeContainer:()=>({run:async({onUsage})=>{onUsage({input_tokens:10,cached_input_tokens:2,output_tokens:1,usage_scope:'turn'});return {answer:'ok',tool:'',arguments_json:'{}'}}})});assert.equal(await agent.run('hello',{...options(),onUsage:u=>observed.push(u)}),'ok');assert.equal(observed[0].input_tokens,10);});
+
+test('ordinary group member sees the read-only bridge permission check',async()=>{
+ const c=config();
+ c.policies.group.documentWrite=true;
+ c.groupAccess[0].skills.push('feishu-documents');
+ c.groupAccess[0].documentWriteAccess='owner';
+ const agent=createGroupMemberAgent({
+  getSettings:()=>c,
+  makeBroker:()=>({
+   connect:async()=>{},list:async()=>[{name:'append_folder_document',inputSchema:{}}],
+   call:async()=>{assert.fail('permission check must not call a document tool')},close:async()=>{},
+  }),
+  makeContainer:()=>({run:async({prompt})=>{
+   const request=JSON.parse(prompt);
+   assert.equal(request.groupFolderAppendAllowed,false);
+   assert.match(request.groupDocumentPermissionRules,/只问权限时不执行写入/);
+   assert.deepEqual(request.tools,[]);
+   return {answer:'普通成员不能通过 EverBuddy 追加本群文档。',tool:'',arguments_json:'{}'};
+  }}),
+ });
+ assert.match(await agent.run('我能通过 EverBuddy 追加文档吗？只核对权限。',options()),/不能通过 EverBuddy/);
+});

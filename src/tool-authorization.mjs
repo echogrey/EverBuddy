@@ -44,3 +44,15 @@ export function authorizeTool(config,context,name,args={}){
  if(permission==='localFileWrite'?!canWriteLocal(policy,chatType):permission&&policy[permission]!==true)throw Error('当前会话的工具权限已关闭');
  return policy;
 }
+
+export function groupDocumentPermissionContext(config,context){
+ let groupFolderAppendAllowed;
+ try{
+  authorizeTool(config,context,'append_folder_document');
+  groupFolderAppendAllowed=true;
+ }catch{groupFolderAppendAllowed=false;}
+ return {
+  groupFolderAppendAllowed,
+  groupDocumentPermissionRules:'询问群文档追加权限时，先依据 groupFolderAppendAllowed 说明当前发起人是否可通过 EverBuddy 请求追加。false 表示桥接授权拒绝，不需要文档链接才能判断。true 只说明通过桥接发起权限检查，仍可能需要审核、验证目标文档及飞书访问。此判断不能说明发起人在飞书客户端的直接编辑权限。只问权限时不执行写入。',
+ };
+}
