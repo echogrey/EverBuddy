@@ -1,4 +1,6 @@
 import {loadCredentials} from './credentials.mjs';
+import {resolveBaselines} from './group-baseline.mjs';
+import {validateRelays,bindRelays} from './session-relay.mjs';
 import {validTimeZone,validTimeZoneHistory} from './time-zone.mjs';
 import {validateCompanionship} from './companionship-config.mjs';
 import {validateVoice} from './voice-config.mjs';
@@ -31,7 +33,7 @@ export function validate(c){
  if(c.policies.group.allowAllDocuments)throw Error('群聊飞书资源须使用白名单');
  if(c.groupSandbox!==undefined){const b=c.groupSandbox;if(!b||!['container','restricted'].includes(b.mode)||typeof b.image!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9._/:@-]{0,199}$/.test(b.image)||typeof b.dockerHost!=='string'||b.dockerHost.length>500||/[\r\n\0]/.test(b.dockerHost)||(b.colimaProfile!==undefined&&(typeof b.colimaProfile!=='string'||(b.colimaProfile!==''&&!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(b.colimaProfile))))||(b.proxyBridge!==undefined&&typeof b.proxyBridge!=='boolean')||(b.proxyBridge===true&&!b.colimaProfile))throw Error('群隔离运行配置无效');}
  if(c.groupAccessDefault!==undefined&&!['owner','all'].includes(c.groupAccessDefault))throw Error('群聊默认成员权限无效');
- if(c.groupAccess!==undefined){if(!Array.isArray(c.groupAccess))throw Error('群聊权限配置无效');const groups=new Set(),groupAliases=new Set();for(const g of c.groupAccess){
+ if(c.groupAccess!==undefined){if(!Array.isArray(c.groupAccess))throw Error('群聊权限配置无效');resolveBaselines(c.groupAccess);const groups=new Set(),groupAliases=new Set();for(const g of c.groupAccess){
   const key=JSON.stringify([g?.app,g?.chat]);if(!g||!ids.has(g.app)||typeof g.chat!=='string'||!g.chat||g.chat.length>200||groups.has(key)||!['owner','all','allowlist'].includes(g.membersMode))throw Error('群聊权限配置无效');groups.add(key);
   for(const field of ['admins','members','bots'])if(!Array.isArray(g[field])||g[field].some(x=>typeof x!=='string'||!x||x.length>200)||new Set(g[field]).size!==g[field].length)throw Error('群成员授权列表无效');
   if(g.groupAliases!==undefined){
@@ -60,6 +62,7 @@ export function validate(c){
 
   if(g.timezone!==undefined&&g.timezone!==''&&!validTimeZone(g.timezone))throw Error('群时区无效');
   if(g.botReplyEnabled!==undefined&&typeof g.botReplyEnabled!=='boolean')throw Error('群机器人互聊开关无效');
+  if(g.reasoningEffort!==undefined&&!['low','medium','high'].includes(g.reasoningEffort))throw Error('群聊推理强度无效');
   if(g.webSearchEnabled!==undefined&&typeof g.webSearchEnabled!=='boolean')throw Error('群网页搜索开关无效');
   if(g.memberRecurringReminders!==undefined&&typeof g.memberRecurringReminders!=='boolean')throw Error('群成员周期提醒开关无效');
   if(g.documentWriteAccess!==undefined&&!['all','admin','owner'].includes(g.documentWriteAccess))throw Error('群文档写入角色无效');
@@ -71,6 +74,7 @@ export function validate(c){
   if(g.skills!==undefined&&(!Array.isArray(g.skills)||g.skills.some(x=>!skillCatalog.some(s=>s.name===x))||new Set(g.skills).size!==g.skills.length))throw Error('群技能列表无效');
   if(g.policy!==undefined){const p=g.policy;if(!p||typeof p!=='object'||Array.isArray(p)||!Array.isArray(p.allowedDocuments)||!Array.isArray(p.allowedFolders)||p.allowedDocuments.some(x=>typeof x!=='string')||p.allowedFolders.some(x=>typeof x!=='string'))throw Error('群资源权限无效');for(const key of ['localFiles','localFileWrite','documentRead','documentWrite','allowAllDocuments','imageGeneration','allowCreateDocuments'])if(typeof p[key]!=='boolean')throw Error('群资源权限无效');if(['folderDocumentRead','folderDocumentWrite'].some(k=>p[k]!==undefined&&typeof p[k]!=='boolean'))throw Error('群资源权限无效');if(p.allowAllDocuments||p.localFileWrite&&!p.localFiles)throw Error('群资源权限无效');}
  }}
+ validateRelays(c);
  const dailyTargets=new Set();for(const j of c.schedules)if(j.type==='group-daily'){const key=JSON.stringify([j.app,j.chatId]);if(dailyTargets.has(key)||j.runAt)throw Error('每群只能配置一个周期性群日报');dailyTargets.add(key);}
  const jobs=new Set();for(const j of c.schedules){if(j.legacyReminder!==undefined&&(!j.legacyReminder||!['private-reminder','group-reminder'].includes(j.legacyReminder.origin)||j.type!=='message'||Object.keys(j.legacyReminder).some(k=>k!=='origin')))throw Error('迁移提醒来源无效');if(j.migrationGuard!==undefined&&(!j.migrationGuard||j.migrationGuard.type!=='group-reminder'||typeof j.migrationGuard.ownerId!=='string'||!/^ou_[A-Za-z0-9]+$/.test(j.migrationGuard.ownerId)||j.type!=='message'||(j.migrationGuard.windowMinutes!==undefined&&j.migrationGuard.windowMinutes!==6)||(j.migrationGuard.oncePerLocalDay!==undefined&&j.migrationGuard.oncePerLocalDay!==true)||(j.migrationGuard.windowMinutes===6)!==(j.migrationGuard.oncePerLocalDay===true)||(j.migrationGuard.windowMinutes===6&&(j.cron!=='0 12 * * 4'||j.timezone!=='Asia/Singapore'||j.runAt!==undefined))))throw Error('迁移群提醒授权无效');if(!/^[a-zA-Z0-9_-]+$/.test(j.id)||jobs.has(j.id)||!ids.has(j.app)||j.id==='__companionship')throw Error('任务ID须唯一，应用须存在');jobs.add(j.id);for(const key of ['startAt','endAt'])if(j[key]!==undefined&&(typeof j[key]!=='string'||!Number.isFinite(Date.parse(j[key]))))throw Error('任务起止时间无效');if(j.startAt&&j.endAt&&new Date(j.startAt)>=new Date(j.endAt))throw Error('任务结束时间须晚于开始时间');if(j.runAt!==undefined&&(typeof j.runAt!=='string'||!Number.isFinite(Date.parse(j.runAt))))throw Error('一次性任务时间无效');if(j.weather?.characterDescription!==undefined&&(typeof j.weather.characterDescription!=='string'||j.weather.characterDescription.length>500))throw Error('天气角色描述无效');if(j.weather?.airQuality!==undefined&&typeof j.weather.airQuality!=='boolean')throw Error('空气质量开关须为布尔值');if(j.weather?.generateDailyImage!==undefined&&typeof j.weather.generateDailyImage!=='boolean')throw Error('天气画图开关须为布尔值');if((j.type==='weather'||j.type==='proactive'&&j.weather!==undefined)&&(!j.weather||typeof j.weather.city!=='string'||!Number.isFinite(j.weather.latitude)||Math.abs(j.weather.latitude)>90||!Number.isFinite(j.weather.longitude)||Math.abs(j.weather.longitude)>180||!Number.isFinite(j.weather.windKmh)||j.weather.windKmh<=0||!Number.isFinite(j.weather.gustKmh)||j.weather.gustKmh<=0))throw Error('天气任务参数无效');if(j.type==='diary'&&(!j.diary||typeof j.diary.documentId!=='string'||!j.diary.documentId))throw Error('日记文档未配置');if(!['message','agent','weather','proactive','diary','california-weather','group-daily'].includes(j.type)||!j.chatId||!j.prompt||j.prompt.length>20000)throw Error('任务内容不完整');if(j.mentions!==undefined&&(!Array.isArray(j.mentions)||j.mentions.length>10||j.mentions.some(id=>typeof id!=='string'||!/^ou_[a-zA-Z0-9]+$/.test(id))))throw Error('任务提及对象须为open_id数组');CronExpressionParser.parse(j.cron,{tz:j.timezone||'Asia/Shanghai'});}
  validateCompanionship(c.companionship,c.apps);
@@ -78,5 +82,5 @@ export function validate(c){
  return c;
 }
 export function loadConfig(){return validate(JSON.parse(fs.readFileSync(configFile,'utf8')));}
-export function saveConfig(c){validate(c);fs.writeFileSync(configFile+'.tmp',JSON.stringify(c,null,2)+'\n');fs.renameSync(configFile+'.tmp',configFile);}
+export function saveConfig(c){validate(c);bindRelays(fs.existsSync(configFile)?loadConfig():{},c);fs.writeFileSync(configFile+'.tmp',JSON.stringify(c,null,2)+'\n');fs.renameSync(configFile+'.tmp',configFile);}
 export function credentials(a,dependencies={}){return loadCredentials(a,{root,...dependencies});}

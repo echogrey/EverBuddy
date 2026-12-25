@@ -18,6 +18,23 @@ export async function verifyRecurringMembers(job,{api,authorize}){
  for(let page=0;page<100;page++){authorize();const q=new URLSearchParams({member_id_type:'open_id',page_size:'100',...(token?{page_token:token}:{})}),data=await api.request('/im/v1/chats/'+encodeURIComponent(job.chatId)+'/members?'+q);if(!Array.isArray(data.items)||typeof data.has_more!=='boolean')throw Error('无法核验周期提醒的群成员');for(const m of data.items)if(m?.member_id_type==='open_id'&&typeof m.member_id==='string')required.delete(m.member_id);if(!required.size){authorize();return true}if(!data.has_more)break;const next=data.page_token;if(typeof next!=='string'||!next||seen.has(next))throw Error('无法完整核验周期提醒的群成员');seen.add(next);token=next;}
  throw Error('周期提醒创建者或提及对象不再是本群成员');
 }
+// Resolve the requester only in the recipient position. Never append them
+// implicitly: one message can also contain a separate reminder for someone else.
+function addressesRequester(text,targets){
+ const input=String(text||'').normalize('NFKC').replace(/\s+/gu,'');
+ for(const match of input.matchAll(/提醒|通知|叫醒/gu)){
+  if(/(?:别|不要|不用|不必|无需|不想|禁止|取消|不再|不)再?$/.test(input.slice(0,match.index))&&!input.slice(0,match.index).endsWith('分别'))continue;
+  const recipients=input.slice(match.index+match[0].length).replace(/^[:：@]/,'');
+  if(/^我(?!的|们|方|家|司|组|同事|朋友)/u.test(recipients))return true;
+  for(const t of targets){
+   if(t.type!=='user'||!t.name)continue;
+   const name=t.name.normalize('NFKC').replace(/\s+/gu,'');
+   if(name.length>=2&&recipients.startsWith(name)&&/^(?:和|与|跟|、|还有)我(?!的|们|方|家|司|组|同事|朋友)/u.test(recipients.slice(name.length)))return true;
+  }
+ }
+ return false;
+}
+
 export function reminderAction({context,action,args={},load,save,state={},targets=[],now=new Date()}){
  const {scope,senderId,senderType,sourceId}=context;
  if(!senderId||senderType==='bot')throw Error('定时提醒仅向当前真人用户开放');
@@ -51,7 +68,14 @@ export function reminderAction({context,action,args={},load,save,state={},target
  const policy=scope.type==='group'?config.groupAccess?.find(g=>g.app===scope.app&&g.chat===scope.chat)?.oneTimeReminderMentionPolicy||'requester':'requester',explicit=scope.type==='group'&&policy==='explicit',provided=args.mentions||[];
  if(!Array.isArray(provided)||provided.length>10||new Set(provided).size!==provided.length)throw Error('提及对象无效');
  if(!explicit&&provided.length)throw Error('当前会话不允许指定提醒提及对象');
- if(explicit&&provided.some(id=>{const person=targets.find(t=>t.id===id&&t.type==='user');if(typeof id!=='string'||!/^ou_[A-Za-z0-9]+$/.test(id)||!person)return true;if((context.explicitMentionIds||[]).includes(id))return false;const name=String(person.name||'').trim(),matches=targets.filter(t=>t.type==='user'&&t.name===name);return name.length<2||matches.length!==1||!String(context.originalText||'').includes(name)}))throw Error('提及对象须为本轮明确指定的本群真人');
+ if(explicit&&provided.some(id=>{
+  const person=targets.find(t=>t.id===id&&t.type==='user');
+  if(typeof id!=='string'||!/^ou_[A-Za-z0-9]+$/.test(id)||!person)return true;
+  if((context.explicitMentionIds||[]).includes(id))return false;
+  if(id===senderId&&senderType==='user'&&addressesRequester(context.originalText,targets))return false;
+  const name=String(person.name||'').trim(),matches=targets.filter(t=>t.type==='user'&&t.name===name);
+  return name.length<2||matches.length!==1||!String(context.originalText||'').includes(name);
+ }))throw Error('提及对象须为本轮明确指定的本群真人');
  const mentions=scope.type==='group'?(explicit?provided:[senderId]):[];
  if((args.run_at!==undefined)===(args.delay_seconds!==undefined))throw Error('指定明确时间或延迟秒数，二选一');
  let at;

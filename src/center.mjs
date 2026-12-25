@@ -2,6 +2,7 @@ import {groupOwnerRuntime} from './group-owner-runtime.mjs';
 import {documentId} from './feishu.mjs';
 import {groupProfileAction} from './group-profile.mjs';
 import {readOwnerReviewSource} from './group-owner-sources.mjs';
+import {relayHistory} from './session-relay.mjs';
 import {authorizeTool} from './tool-authorization.mjs';
 import {groupRole} from './group-access.mjs';
 import {voiceConfig,validateVoice,saveVoiceKey} from './voice-config.mjs';
@@ -32,7 +33,7 @@ function forbidsReminderCreation(text,{allowPrivateOneTime=false}={}){
  const instruction=match&&/请[^。；;\n]*(?:create_reminder|(?:创建|新建|新增|设置)[^，。；,;\n]{0,16}提醒)/u.test(request.slice(0,match.index))
   ?request.slice(0,match.index)+'。'+request.slice(match.index+match[0].length)
   :request;
- return /(不要|别|无需|不必|取消).{0,12}(提醒|定时)/.test(instruction);
+ return /(不要|(?<!分)别|无需|不必|取消).{0,12}(提醒|定时)/.test(instruction);
 }
 const mentionsComposite=text=>wantsPrivateReview(text)&&/(画|图片|图像|绘制)/.test(text)&&/(定时|提醒|每天|每日|每周|每月|每年|到点)/.test(text);
 const wantsCompositeReview=text=>mentionsComposite(text)&&!/(不要|别|不必|不用|无需|不想).{0,12}(画|图片|图像|提醒|定时)/.test(text);
@@ -177,6 +178,16 @@ export function startCenter({cutoverControl=null,cutoverRequests=null,leaseValid
     if(req.url==='/internal/mention'){if(!brokerToken||req.headers['x-buddy-capability']!==brokerToken)throw Error('工具来源验证失败');let input='';for await(const chunk of req){input+=chunk;if(input.length>20000)throw Error('请求过大');}const v=JSON.parse(input),context=memoryRequests.get(v.context);if(!context||context.scheduled||context.scope?.type!=='group'||context.senderType!=='user')throw Error('提及请求已失效或未授权');checkContext(context);json(await sendMention(context.scope.app,context.scope.chat,v.ids,v.text,context.scope.topic||''));return;}
     if(req.headers.origin!=='http://'+host||req.headers['x-buddy-token']!==token)throw Error('来源验证失败');
     let body='';for await(const chunk of req){body+=chunk;if(body.length>200000)throw Error('配置过大');}const value=JSON.parse(body);
+    if(req.url==='/api/project-operation'||req.url==='/api/project-import'){
+     const current=apps.get(value.app)?.bot?.projects;
+     if(!current)throw Error('项目未连接');
+     json(await (req.url==='/api/project-import'?current.migrate(value):current.operate(value)));return;
+    }
+    if(req.url==='/api/project-log'){
+     const current=apps.get(value.app)?.bot?.projects;
+     json(current?current.records(value.chat):[]);return;
+    }
+    if(req.url==='/api/relay-history'){json(relayHistory(root,loadConfig(),value.app,value.chat));return;}
     if(req.url==='/api/cutover'){if(!cutoverControl)throw Error('未启用切换模式');json(cutoverControl.run(value));return;}
     if(leaseValid()!==true&&req.url.startsWith('/api/'))throw Error('共享锁不可核验');
     if(cutoverControl?.paused&&req.url.startsWith('/api/'))throw Error('切换期间暂不可修改配置或启动任务');

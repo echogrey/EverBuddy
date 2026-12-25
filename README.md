@@ -183,6 +183,7 @@ The packaging command requires a clean Git working tree and creates a source arc
 | :--- | :--- |
 | [Chinese overview](docs/README-ZH.md) | Chinese-language introduction and quick start |
 | [Feature reference](docs/FEATURES.md) | Supported behavior and implementation boundaries |
+| [Session relay](docs/reference/session-relay.md) | Per-group, opt-in routing to one Codex session and a local receipt history |
 | [Setup guide](docs/SETUP.md) | Authentication, Feishu permissions, events, pairing, and background service |
 | [Usage guide](docs/USAGE.md) | Configuration, tools, memory, and day-to-day operation |
 | [Data & releases](docs/DATA-AND-RELEASE.md) | Storage, privacy, backups, and source distribution |
