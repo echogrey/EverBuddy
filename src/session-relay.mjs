@@ -1,3 +1,4 @@
+import {validateProject} from './project-guard.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,20 +21,21 @@ export function validateRelays(config){
   if(!Array.isArray(group.sessionRelays)||group.sessionRelays.length>20)throw Error('每群最多绑定 20 个接力功能');
   const names=new Set();
   for(const rule of group.sessionRelays){
-   if(!rule||typeof rule.enabled!=='boolean'||Object.keys(rule).some(k=>!['enabled','name','senders','threadId','directory','generation','since'].includes(k)))throw Error('会话接力配置无效');
+   if(!rule||typeof rule.enabled!=='boolean'||Object.keys(rule).some(k=>!['enabled','name','senders','threadId','directory','generation','since','project'].includes(k)))throw Error('会话接力配置无效');
    const {name,senders,threadId,directory,generation,since}=rule;
    if(typeof name!=='string'||!/^[-_\p{L}\p{N}]{1,32}$/u.test(name)||names.has(name))throw Error('接力功能名须在本群唯一，只可使用文字、数字、横线或下划线');
    if(typeof threadId!=='string'||!uuid.test(threadId)||threads.has(threadId))throw Error('请填写有效且未绑定的 Codex 会话 ID');
    if(!Array.isArray(senders)||!senders.length||senders.length>100||senders.some(id=>typeof id!=='string'||!/^[-_a-zA-Z0-9]{1,200}$/.test(id))||new Set(senders).size!==senders.length)throw Error('请指定接力成员，不能重复');
    if(typeof directory!=='string'||!path.isAbsolute(directory)||directory===path.parse(directory).root||path.normalize(directory)!==directory||/[\x00-\x1f]/.test(directory))throw Error('接力项目须使用规范的绝对目录');
    if(generation!==undefined&&(!uuid.test(generation)||!Number.isSafeInteger(since)||since<1))throw Error('接力授权版本无效');
+   validateProject(group,rule,config);
    names.add(name);threads.add(threadId);
   }
  }
 }
 
 function policy(g,r){
- return digest([g.app,g.chat,g.membersMode,g.members,g.admins,r.name,r.enabled,r.senders,r.threadId,r.directory]);
+ return digest([g.app,g.chat,g.membersMode,g.members,g.admins,g.bots,g.sharedBaseline,g.policy,r.name,r.enabled,r.senders,r.threadId,r.directory,r.project]);
 }
 
 // Only a local settings save can issue a generation. Never trust one from the browser.
@@ -90,6 +92,7 @@ export function receiveRelay({root,loadConfig,readState,app,botOpenId,event}){
  if(!name||!feedback)return '请提及我并发送「/接力 功能名 反馈内容」。';
  const user=sender.sender_id.open_id,config=loadConfig(),g=groupFor(config,app,m.chat_id);
  const rule=g?.sessionRelays?.find(r=>r.name===name);
+ if(rule?.project)return '请在项目群提及我并使用项目功能名提交。';
  if(!allowed(config,readState(app),g,rule,user))return '本次接力未授权或项目不可用，未转交。';
  const created=Number(m.create_time);
  if(!Number.isSafeInteger(created)||created<rule.since||created>Date.now()+60000||!m.message_id)return '无法确认消息在授权期内，请重新提交。';
@@ -103,7 +106,7 @@ function current({loadConfig,readState,threadId,cwd}){
  if(!threadId||!uuid.test(threadId))return;
  const config=loadConfig();
  const bound=entries(config).find(x=>x.rule.threadId===threadId);
- if(!bound||!bound.rule.enabled||!bound.rule.generation||bound.rule.directory!==cwd||!realDirectory(cwd))return;
+ if(!bound||bound.rule.project||!bound.rule.enabled||!bound.rule.generation||bound.rule.directory!==cwd||!realDirectory(cwd))return;
  const {g,rule}=bound;
  return {g,rule,can:row=>row.app===g.app&&row.chat===g.chat&&row.generation===rule.generation&&allowed(config,readState(g.app),g,rule,row.sender)};
 }

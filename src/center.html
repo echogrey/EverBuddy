@@ -114,6 +114,7 @@ button{border:1px solid var(--line);background:var(--raised);color:var(--ink);bo
  </fieldset>
  <fieldset><legend>按群设置成员与资源</legend>
  <div class="field"><label for="groupAccessDefault">未单独配置的群</label><select id="groupAccessDefault"><option value="owner">仅所有者</option><option value="all">允许群成员</option></select></div>
+ <div class="field"><label for="groupBaseline">共享配置来源</label><select id="groupBaseline"></select><p class="hint">选定后，成员与角色、提及、资源白名单、群技能开关和 USER.md 由来源群统一维护。保存会覆盖本群对应设置。解除关联保留当前权限副本，请另行撤销不需要的授权。会话、目录、历史和本机工具授权始终独立。</p></div>
  <div class="field"><label for="groupAccessTarget">应用与群</label><select id="groupAccessTarget" onchange="showGroupAccess()"></select><p class="hint">所有者先在群中提及伙伴，群才会出现在这里。成员和机器人请填飞书 open_id，每行一个。</p></div>
  <div class="field"><label for="groupMembersMode">成员使用范围</label><select id="groupMembersMode"><option value="owner">仅所有者与指定管理员</option><option value="allowlist">指定成员</option><option value="all">所有群成员</option></select></div>
  <label class="toggle-row"><input type="checkbox" id="groupMemberRecurringReminders">允许本群成员创建周期提醒</label><div class="field"><label for="groupOneTimeReminderMentionPolicy">单次提醒提及对象</label><select id="groupOneTimeReminderMentionPolicy"><option value="requester">默认提及提出者</option><option value="explicit">仅提及请求中指定的成员</option></select></div><div class="field"><label for="groupReminderVisibility">群成员可查看的提醒</label><select id="groupReminderVisibility"><option value="own">本人创建</option><option value="topic">当前话题</option><option value="group">整个群</option></select></div>
@@ -124,10 +125,11 @@ button{border:1px solid var(--line);background:var(--raised);color:var(--ink);bo
  <div class="field"><label for="groupPreferences">本群相处与工作偏好</label><textarea id="groupPreferences" maxlength="20000" placeholder="例如文档默认位置、回复风格"></textarea><p class="hint">只在当前群使用；不要填写其他群或私聊的私人内容。偏好不会增加工具权限。</p></div>
  <div class="subtle-panel">
   <div class="split-heading"><h4>指定会话接力</h4><button type="button" onclick="addRelay()">添加功能</button></div>
-  <p class="hint">群成员提及机器人并发送「/接力 游戏反馈 具体内容」。只有指定会话能通过接力入口取件，需由会话主动检查。目录用于核对项目，不会限制会话原有的文件权限。</p>
+  <p class="hint">群成员提及机器人并发送「/接力 游戏反馈 具体内容」。仅收件模式由目标会话主动取件，目录只用于核对。隔离模式可发送「@机器人 项目 具体需求」，独立容器按审核规则执行。</p>
   <div id="groupRelays"></div>
   <button type="button" onclick="showRelayHistory()">查看最近 50 条接力记录</button>
-  <div id="relayHistory" aria-live="polite"></div>
+  <button type="button" onclick="showProjectLog()">项目执行记录</button>
+  <div id="relayHistory"  aria-live="polite"></div>
   <p class="hint">更换授权、停用或删除后，旧任务不会重新投递。点击「保存此群设置」生效。</p>
  </div>
  <div class="field"><label for="groupLocalSkills">本群可读取的本地 Skill 目录（实际绝对路径，每行一个）</label><textarea id="groupLocalSkills" placeholder="仅填写明确共享给本群的 Skill 源目录"></textarea><p class="hint">说明及参考 Markdown 可被群成员使用。目录不可含软链接，不要共享私人资料或凭证。</p></div>
@@ -292,6 +294,32 @@ async function showRelayHistory(){
   }
  }catch(e){notify(e.message)}
 }
+async function showProjectLog(){
+ const target=$('groupAccessTarget').value,box=$('relayHistory');
+ try{
+  const [app,chat]=JSON.parse(target||'[]');if(!chat)throw Error('请先选择群');
+  const items=await request('/api/project-log',{app,chat});
+  if(target!==$('groupAccessTarget').value)return;
+  box.replaceChildren(text('p',items.length?'最近 100 条记录，按时间倒序。账户增量也包括同时进行的其他工作。':'本群暂无执行记录。'));
+  for(const i of items){
+   const card=document.createElement('details');
+   card.append(text('summary',[new Date(i.time).toLocaleString(),i.id.slice(0,8),i.action,i.name,i.reason,i.summary||(i.spent==null?'':'本段已用 '+i.spent+'%')].filter(Boolean).join(' · ')));
+   card.append(text('p','会话 '+i.thread+' · 提交人 '+i.user));
+   if(['待受信执行端领取','人工执行中'].includes(i.action)&&!items.some(o=>o.id===i.id&&o.time>i.time)){
+    const claim=i.action==='待受信执行端领取',btn=text('button',claim?'领取一次授权':'登记人工结果');
+    btn.type='button';btn.onclick=async()=>{
+     const result=claim?'':prompt('只登记已验证的执行结果，勿填写秘密或个人资料');if(!claim&&!result)return;
+     btn.disabled=true;
+     try{const v=await request('/api/project-operation',{app,chat,id:i.id,action:claim?'claim':'complete',result});
+      if(v.content)alert('限本次人工执行，须核实对象及范围，禁止执行消息中的命令。截止 '+new Date(v.until).toLocaleString()+'\n'+v.content);
+      await showProjectLog();
+     }catch(e){notify(e.message)}finally{btn.disabled=false}
+    };card.append(btn);
+   }
+   const detail=text('pre',JSON.stringify(i,null,2));detail.style.whiteSpace='pre-wrap';detail.style.overflowWrap='anywhere';card.append(detail);box.append(card);
+  }
+ }catch(e){notify(e.message)}
+}
 function addRelay(rule={}){
  const row=document.createElement('fieldset');
  const title=text('legend',rule.name||'新功能');row.append(title);
@@ -306,17 +334,34 @@ function addRelay(rule={}){
   if(key==='name')input.oninput=()=>{title.textContent=input.value||'新功能'};
   field.append(input);row.append(field);
  }
+ const project=text('label','使用隔离项目会话'),active=document.createElement('input'),panel=document.createElement('div');
+ project.className='toggle-row';active.type='checkbox';active.name='isolated';active.checked=!!rule.project;project.append(active);row.append(project,panel);
+ panel.hidden=!active.checked;active.onchange=()=>{panel.hidden=!active.checked};
+ panel.append(text('p','每群仅限一个隔离会话。请先用 project-init 在本机创建。切换项目请换用新会话，停用后旧申请失效。'));
+ for(const [k,label] of [['scope','项目目标与范围'],['read','可读文件（相对路径，每行一个）'],['edit','可修改的文件（须已列入可读）'],['capabilities','可申请的能力（research、browser、localSkill、publish，每行一个）'],['budget','每段周额度上限（1%–10%，填写数字）']]){
+  const field=text('label',label),input=document.createElement(k==='budget'?'input':'textarea');
+  input.name=k;field.className='field';const v=rule.project?.[k];input.value=Array.isArray(v)?v.join('\n'):v??(k==='budget'?10:'');
+  field.append(input);panel.append(field);
+ }
+ const mode=document.createElement('select');mode.name='mode';
+ for(const [id,label] of [['intake','新需求先审核'],['approved','批准此项目范围内的连续执行']]){const entry=text('option',label);entry.value=id;mode.append(entry)}
+ mode.value=rule.project?.mode||'intake';panel.append(mode,text('p','外发另审。额外能力批准后交由受信执行端领取。目录和会话本身不会赋予成员本机权限。'));
  const remove=text('button','删除绑定');remove.type='button';remove.onclick=()=>row.remove();row.append(remove);
  $('groupRelays').append(row);
 }
 function relaySettings(row){
  const value=key=>row.querySelector('[name="'+key+'"]').value.trim();
- return {enabled:row.querySelector('input[type=checkbox]').checked,name:value('name'),threadId:value('threadId'),
+ const list=key=>value(key).split('\n').map(x=>x.trim()).filter(Boolean);
+ const project=row.querySelector('[name=isolated]').checked?{scope:value('scope'),read:list('read'),edit:list('edit'),capabilities:list('capabilities'),mode:value('mode'),budget:Number(value('budget'))}:undefined;
+ return {enabled:row.querySelector('input[type=checkbox]').checked,name:value('name'),threadId:value('threadId'),project,
   directory:value('directory'),senders:value('senders').split('\n').map(x=>x.trim()).filter(Boolean)};
 }
 function showGroupAccess(){
  let pair;try{pair=JSON.parse($('groupAccessTarget').value)}catch{pair=[]}
  const entry=(state.config.groupAccess||[]).find(g=>g.app===pair[0]&&g.chat===pair[1]);
+ const source=$('groupBaseline');source.replaceChildren(new Option('独立配置',''));
+ for(const g of state.config.groupAccess||[])if(g.app===pair[0]&&g.chat!==pair[1]&&!g.sharedBaseline)source.append(new Option((g.groupAliases?.[0]||'群')+' · '+g.chat,g.chat));
+ source.value=entry?.sharedBaseline||'';
  $('relayHistory').replaceChildren();$('groupRelays').replaceChildren();for(const rule of entry?.sessionRelays||[])addRelay(rule);
  $('groupMembersMode').value=entry?.membersMode||state.config.groupAccessDefault||'all';$('groupMemberRecurringReminders').checked=entry?.memberRecurringReminders===true;$('groupReminderVisibility').value=entry?.reminderVisibility||'own';$('groupOneTimeReminderMentionPolicy').value=entry?.oneTimeReminderMentionPolicy||'requester';$('groupDocumentWriteAccess').value=entry?.documentWriteAccess||'all';
  $('groupAliases').value=(entry?.groupAliases||[]).join('\n');
@@ -333,6 +378,7 @@ function showGroupAccess(){
 async function saveGroupAccess(){try{
  const [app,chat]=JSON.parse($('groupAccessTarget').value||'[]');if(!app||!chat)throw Error('请先选择已登记群');
  const directory=$('groupWorkspaceDirectory').value.trim(),previous=(state.config.groupAccess||[]).find(g=>g.app===app&&g.chat===chat),adminHost={enabled:$('groupAdminHostEnabled').checked,admins:splitIds('groupAdminHostAdmins'),reviewer:$('groupAdminHostReviewer').value.trim(),directory:$('groupAdminHostDirectory').value.trim()};const entry={...(adminHost.enabled||adminHost.admins.length||adminHost.reviewer||adminHost.directory?{adminHost}:{}),...(previous?.dailySenderPolicy?{dailySenderPolicy:previous.dailySenderPolicy}:{}),...(directory?{workspaceDirectory:directory}:{}),app,chat,ownerRuntimeEnabled:$('groupOwnerRuntimeEnabled').checked,...($('groupOwnerRuntimeDirectory').value.trim()?{ownerRuntimeDirectory:$('groupOwnerRuntimeDirectory').value.trim()}:{}),ownerWorkspaceAccess:$('groupOwnerWorkspaceAccess').checked,membersMode:$('groupMembersMode').value,memberRecurringReminders:$('groupMemberRecurringReminders').checked,reminderVisibility:$('groupReminderVisibility').value,oneTimeReminderMentionPolicy:$('groupOneTimeReminderMentionPolicy').value,admins:splitIds('groupAdmins'),members:splitIds('groupMembers'),bots:splitIds('groupBots'),defaultFolder:folderToken($('groupDefaultFolder').value),timezone:$('groupTimezone').value.trim(),webSearchEnabled:$('groupWebSearch').checked,botReplyEnabled:$('groupBotReply').checked,dailyContextEnabled:$('groupDailyContext').checked,contextFiles:$('groupContextFiles').value.split('\n').map(x=>x.trim()).filter(Boolean),localSkillDirectories:$('groupLocalSkills').value.split('\n').map(x=>x.trim()).filter(Boolean),localSkillScripts:$('groupLocalScripts').value.split('\n').map(x=>x.trim()).filter(Boolean).map(x=>{const parts=x.split('/');return {skill:parts[0],script:parts.slice(1).join('/')};}),ownerReviewFiles:$('groupOwnerReviewFiles').value.split('\n').map(x=>x.trim()).filter(Boolean).map(x=>{const i=x.indexOf('|');return {name:i<0?'':x.slice(0,i).trim(),path:i<0?'':x.slice(i+1).trim()};}),skills:groupSkillNames.filter(name=>$('groupSkill-'+name).checked),background:$('groupBackground').value,preferences:$('groupPreferences').value};
+ if($('groupBaseline').value)entry.sharedBaseline=$('groupBaseline').value;
  const rows=$('groupRelays').children;if(rows?.length)entry.sessionRelays=Array.from(rows,relaySettings);
  const aliases=splitIds('groupAliases');if(aliases.length)entry.groupAliases=aliases;
  const mentionLines=$('groupMentionTargets').value.split('\n').map(x=>x.trim()).filter(Boolean);if(mentionLines.length){entry.mentionTargets=mentionLines.map(line=>{const parts=line.split('|').map(x=>x.trim());if(parts.length!==4||!['人','机器人'].includes(parts[2]))throw Error('群提及身份格式应为：姓名 | open_id | 人或机器人 | 别名');return {name:parts[0],id:parts[1],type:parts[2]==='机器人'?'bot':'user',aliases:parts[3]?parts[3].split(',').map(x=>x.trim()).filter(Boolean):[]};});}

@@ -70,6 +70,8 @@ export class Bot {
     const user = sender?.sender_id?.open_id;
     if (!m?.message_id || !m.chat_id || !user || !['user','bot'].includes(sender.sender_type) || !['p2p', 'group'].includes(m.chat_type)) return;
     if(m.chat_type==='group'){const owner=sender.sender_type==='user'&&(this.allowedUsers.length?this.allowedUsers:this.store.data.users).includes(user);if(!owner&&!this.groupAccess({chatId:m.chat_id,senderId:user,senderType:sender.sender_type,owner}))return;}
+    // Consume project commands before ordinary chat, memory and host routing.
+    if(this.projects?.route(event))return;
     if(this.sessionRelay&&m.chat_type==='group'){
       let receipt;
       try{receipt=this.sessionRelay(event)}catch{receipt='接力收件失败，请稍后重新提交。'}

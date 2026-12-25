@@ -27,7 +27,7 @@ test('configuration center saves separate group roles and resource permissions',
  await row.locator('[name=threadId]').fill(thread);
  await row.locator('[name=senders]').fill('member');
  await row.locator('[name=directory]').fill(workspace);
- await row.locator('[type=checkbox]').check();
+ await row.locator('[type=checkbox]').first().check();
  async function save(){
   const refreshed=page.waitForResponse(r=>r.url().endsWith('/api/state'));
   const sent=page.waitForResponse(r=>r.url().endsWith('/api/config'));
@@ -38,7 +38,7 @@ test('configuration center saves separate group roles and resource permissions',
  }
  await save();assert.equal(config.groupAccess[0].sessionRelays[0].threadId,thread);
  assert.equal(await row.locator('[name=name]').inputValue(),'勘误');
- await row.locator('[type=checkbox]').uncheck();await save();
+ await row.locator('[type=checkbox]').first().uncheck();await save();
  assert.equal(config.groupAccess[0].sessionRelays[0].enabled,false);
  await row.getByRole('button',{name:'删除绑定'}).click();await save();
  assert.equal(config.groupAccess[0].sessionRelays,undefined);

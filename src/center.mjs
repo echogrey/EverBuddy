@@ -178,6 +178,15 @@ export function startCenter({cutoverControl=null,cutoverRequests=null,leaseValid
     if(req.url==='/internal/mention'){if(!brokerToken||req.headers['x-buddy-capability']!==brokerToken)throw Error('工具来源验证失败');let input='';for await(const chunk of req){input+=chunk;if(input.length>20000)throw Error('请求过大');}const v=JSON.parse(input),context=memoryRequests.get(v.context);if(!context||context.scheduled||context.scope?.type!=='group'||context.senderType!=='user')throw Error('提及请求已失效或未授权');checkContext(context);json(await sendMention(context.scope.app,context.scope.chat,v.ids,v.text,context.scope.topic||''));return;}
     if(req.headers.origin!=='http://'+host||req.headers['x-buddy-token']!==token)throw Error('来源验证失败');
     let body='';for await(const chunk of req){body+=chunk;if(body.length>200000)throw Error('配置过大');}const value=JSON.parse(body);
+    if(req.url==='/api/project-operation'||req.url==='/api/project-import'){
+     const current=apps.get(value.app)?.bot?.projects;
+     if(!current)throw Error('项目未连接');
+     json(await (req.url==='/api/project-import'?current.migrate(value):current.operate(value)));return;
+    }
+    if(req.url==='/api/project-log'){
+     const current=apps.get(value.app)?.bot?.projects;
+     json(current?current.records(value.chat):[]);return;
+    }
     if(req.url==='/api/relay-history'){json(relayHistory(root,loadConfig(),value.app,value.chat));return;}
     if(req.url==='/api/cutover'){if(!cutoverControl)throw Error('未启用切换模式');json(cutoverControl.run(value));return;}
     if(leaseValid()!==true&&req.url.startsWith('/api/'))throw Error('共享锁不可核验');

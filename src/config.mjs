@@ -1,4 +1,5 @@
 import {loadCredentials} from './credentials.mjs';
+import {resolveBaselines} from './group-baseline.mjs';
 import {validateRelays,bindRelays} from './session-relay.mjs';
 import {validTimeZone,validTimeZoneHistory} from './time-zone.mjs';
 import {validateCompanionship} from './companionship-config.mjs';
@@ -32,7 +33,7 @@ export function validate(c){
  if(c.policies.group.allowAllDocuments)throw Error('群聊飞书资源须使用白名单');
  if(c.groupSandbox!==undefined){const b=c.groupSandbox;if(!b||!['container','restricted'].includes(b.mode)||typeof b.image!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9._/:@-]{0,199}$/.test(b.image)||typeof b.dockerHost!=='string'||b.dockerHost.length>500||/[\r\n\0]/.test(b.dockerHost)||(b.colimaProfile!==undefined&&(typeof b.colimaProfile!=='string'||(b.colimaProfile!==''&&!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(b.colimaProfile))))||(b.proxyBridge!==undefined&&typeof b.proxyBridge!=='boolean')||(b.proxyBridge===true&&!b.colimaProfile))throw Error('群隔离运行配置无效');}
  if(c.groupAccessDefault!==undefined&&!['owner','all'].includes(c.groupAccessDefault))throw Error('群聊默认成员权限无效');
- if(c.groupAccess!==undefined){if(!Array.isArray(c.groupAccess))throw Error('群聊权限配置无效');const groups=new Set(),groupAliases=new Set();for(const g of c.groupAccess){
+ if(c.groupAccess!==undefined){if(!Array.isArray(c.groupAccess))throw Error('群聊权限配置无效');resolveBaselines(c.groupAccess);const groups=new Set(),groupAliases=new Set();for(const g of c.groupAccess){
   const key=JSON.stringify([g?.app,g?.chat]);if(!g||!ids.has(g.app)||typeof g.chat!=='string'||!g.chat||g.chat.length>200||groups.has(key)||!['owner','all','allowlist'].includes(g.membersMode))throw Error('群聊权限配置无效');groups.add(key);
   for(const field of ['admins','members','bots'])if(!Array.isArray(g[field])||g[field].some(x=>typeof x!=='string'||!x||x.length>200)||new Set(g[field]).size!==g[field].length)throw Error('群成员授权列表无效');
   if(g.groupAliases!==undefined){
