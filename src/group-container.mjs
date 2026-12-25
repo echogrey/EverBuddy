@@ -26,8 +26,9 @@ export function docker(args,{input,signal,timeout=30000,host=''}={}){
 }
 function readAuth(){try{return fs.readFileSync(path.join(process.env.CODEX_HOME||path.join(os.homedir(),'.codex'),'auth.json'))}catch{throw Error('本机 Codex 登录信息不可用，无法启动群成员隔离环境')}}
 export function createGroupContainer({runDocker=docker,readCodexAuth=readAuth,image='everbuddy-member:dev',host='',colimaProfile='',proxyBridge=false,ensureRuntime=ensureColima,openTunnel=openColimaTunnel,getProxyPort=localProxyPort}={}){
- return {async run({prompt,model,projectSession,images=[],signal,webSearchEnabled=false,allowFormatRetry=true,onUsage=()=>{}}){
+ return {async run({prompt,model,reasoningEffort,projectSession,images=[],signal,webSearchEnabled=false,allowFormatRetry=true,onUsage=()=>{}}){
   const isolated=projectSession!==undefined;
+  if(reasoningEffort!==undefined&&!['low','medium','high'].includes(reasoningEffort))throw Error('群聊推理强度无效');
   if(isolated){
    if(!/^[a-f0-9]{32}$/.test(projectSession?.volume)||projectSession.threadId&&!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(projectSession.threadId))throw Error('项目会话无效');
    webSearchEnabled=false;allowFormatRetry=false;
@@ -63,7 +64,7 @@ export function createGroupContainer({runDocker=docker,readCodexAuth=readAuth,im
     if(!extension)throw Error('群图片格式或大小无效');
     const target='/tmp/group-image-'+i+extension;await run(['exec','-i','--user','501:1000',name,'sh','-c','cat > '+target],{input:data,signal});imageArgs.push('-i',target);
    }
-   const args=['exec','-i','--user','501:1000','-e','CODEX_HOME=/run/codex','-e','HOME=/run/codex','-e','HTTPS_PROXY=http://127.0.0.1:3128','-e','HTTP_PROXY=http://127.0.0.1:3128',name,'codex','exec',...(isolated&&projectSession.threadId?['resume']:[]),'--json','--skip-git-repo-check',...(isolated?['-c','sandbox_mode="read-only"','-c','features.multi_agent=false']:['--ephemeral','-s','read-only']),'-c','features.shell_tool=false','-c','features.plugins=false','-c','features.remote_plugin=false','-c','features.skill_search=false','-c','features.code_mode=false','-c','features.code_mode_only=false','-c','web_search="'+(webSearchEnabled===true?'live':'disabled')+'"',...(model?['-m',model]:[]),'--output-schema','/tmp/output-schema.json',...imageArgs,...(isolated&&projectSession.threadId?[projectSession.threadId]:[]),'-'];
+   const args=['exec','-i','--user','501:1000','-e','CODEX_HOME=/run/codex','-e','HOME=/run/codex','-e','HTTPS_PROXY=http://127.0.0.1:3128','-e','HTTP_PROXY=http://127.0.0.1:3128',name,'codex','exec',...(isolated&&projectSession.threadId?['resume']:[]),'--json','--skip-git-repo-check',...(isolated?['-c','sandbox_mode="read-only"','-c','features.multi_agent=false']:['--ephemeral','-s','read-only']),'-c','features.shell_tool=false','-c','features.plugins=false','-c','features.remote_plugin=false','-c','features.skill_search=false','-c','features.code_mode=false','-c','features.code_mode_only=false','-c','web_search="'+(webSearchEnabled===true?'live':'disabled')+'"',...(model?['-m',model]:[]),...(!isolated&&reasoningEffort?['-c','model_reasoning_effort='+JSON.stringify(reasoningEffort)]:[]),'--output-schema','/tmp/output-schema.json',...imageArgs,...(isolated&&projectSession.threadId?[projectSession.threadId]:[]),'-'];
    for(let attempt=0;attempt<(allowFormatRetry?2:1);attempt++){
     const input=attempt?prompt+'\n上一次回复为空或格式无效。请严格按输出 schema 返回非空的回答或有效工具调用，不执行额外操作。':prompt;
     const output=await run(args,{input,signal,timeout:540000});let answer='',complete=false,usage=null,threadId;

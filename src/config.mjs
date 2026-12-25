@@ -62,6 +62,7 @@ export function validate(c){
 
   if(g.timezone!==undefined&&g.timezone!==''&&!validTimeZone(g.timezone))throw Error('群时区无效');
   if(g.botReplyEnabled!==undefined&&typeof g.botReplyEnabled!=='boolean')throw Error('群机器人互聊开关无效');
+  if(g.reasoningEffort!==undefined&&!['low','medium','high'].includes(g.reasoningEffort))throw Error('群聊推理强度无效');
   if(g.webSearchEnabled!==undefined&&typeof g.webSearchEnabled!=='boolean')throw Error('群网页搜索开关无效');
   if(g.memberRecurringReminders!==undefined&&typeof g.memberRecurringReminders!=='boolean')throw Error('群成员周期提醒开关无效');
   if(g.documentWriteAccess!==undefined&&!['all','admin','owner'].includes(g.documentWriteAccess))throw Error('群文档写入角色无效');

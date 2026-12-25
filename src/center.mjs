@@ -33,7 +33,7 @@ function forbidsReminderCreation(text,{allowPrivateOneTime=false}={}){
  const instruction=match&&/请[^。；;\n]*(?:create_reminder|(?:创建|新建|新增|设置)[^，。；,;\n]{0,16}提醒)/u.test(request.slice(0,match.index))
   ?request.slice(0,match.index)+'。'+request.slice(match.index+match[0].length)
   :request;
- return /(不要|别|无需|不必|取消).{0,12}(提醒|定时)/.test(instruction);
+ return /(不要|(?<!分)别|无需|不必|取消).{0,12}(提醒|定时)/.test(instruction);
 }
 const mentionsComposite=text=>wantsPrivateReview(text)&&/(画|图片|图像|绘制)/.test(text)&&/(定时|提醒|每天|每日|每周|每月|每年|到点)/.test(text);
 const wantsCompositeReview=text=>mentionsComposite(text)&&!/(不要|别|不必|不用|无需|不想).{0,12}(画|图片|图像|提醒|定时)/.test(text);

@@ -67,3 +67,19 @@ test('ordinary group member sees the read-only bridge permission check',async()=
  });
  assert.match(await agent.run('我能通过 EverBuddy 追加文档吗？只核对权限。',options()),/不能通过 EverBuddy/);
 });
+
+test('member uses the selected group effort',async()=>{
+ const c=config();c.groupAccess[0].reasoningEffort='medium';
+ const agent=createGroupMemberAgent({getSettings:()=>c,makeBroker:()=>({connect:async()=>{},list:async()=>[],close:async()=>{}}),makeContainer:()=>({run:async opts=>{assert.equal(opts.reasoningEffort,'medium');return {answer:'ok',tool:'',arguments_json:'{}'}}})});
+ assert.equal(await agent.run('hello',options()),'ok');
+});
+test('fixed group reminders use only scoped reminder tools inside member container',async()=>{
+ const c=config();c.groupAccess[0].skills.push('reminders');c.groupAccess[0].webSearchEnabled=true;
+ const broker={connect:async()=>{},close:async()=>{},list:async()=>['get_weather','create_reminder','list_reminders'].map(name=>({name,inputSchema:{}}))};
+ const container={run:async({prompt,webSearchEnabled})=>{
+  assert.equal(webSearchEnabled,false);assert.deepEqual(JSON.parse(prompt).tools.map(x=>x.name),['create_reminder','list_reminders']);
+  return {answer:'ok',tool:'',arguments_json:''};
+ }};
+ const agent=createGroupMemberAgent({getSettings:()=>c,makeBroker:()=>broker,makeContainer:()=>container});
+ assert.equal(await agent.run('明天分别提醒我读报告',options()),'ok');
+});
