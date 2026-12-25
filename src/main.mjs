@@ -29,6 +29,7 @@ import {authorizeRecurringReminder,authorizeMigratedGroupReminder,verifyRecurrin
 import {scheduledAction} from './chat-schedules.mjs';
 import {reviewCancelReminder} from './review-reminder-cancel.mjs';
 import {readOwnerReviewSource} from './group-owner-sources.mjs';
+import {receiveRelay} from './session-relay.mjs';
 import {CompanionshipStore} from './companionship-store.mjs';
 import {importLegacyProactiveContacts} from './legacy-proactive-contact.mjs';
 import {Companionship} from './companionship.mjs';
@@ -150,6 +151,7 @@ async function connect(a){
   });memoryTasks.add(task);task.catch(e=>log('memory_failed',{error:e.message})).finally(()=>memoryTasks.delete(task));
  },shouldRotatePrivate:id=>loadConfig().privateRuntime?.mode==='local'&&shouldRotatePrivateThread(id),privateDaySettings:m=>{const c=loadConfig();return {enabled:c.privateRuntime?.restoreDailyHistory===true,timeZone:resolvePrivateTimeZone(c,Number(m?.create_time)||Date.now())}},loadPrivateDay:(m,signal,now,timeZone)=>{const c=loadConfig(),before=Math.min(Number(m.create_time)||now,now),crossesBoundary=c.privateRuntime?.timeZoneHistory?.some(x=>[x.start,x.end].some(v=>Date.parse(v)>before-52*3600000&&Date.parse(v)<=before));return loadPrivateDay({api,message:m,signal,now,timeZone,...(crossesBoundary?{timeZoneFor:at=>resolvePrivateTimeZone(c,at)}:{})})},prepareMedia:(m,s)=>api.downloadMessage(m,s),prepareContext:(m,u,s)=>prepareMessageContext({api,store,message:m,sender:u,signal:s,knownPeople:m.chat_type==='group'?(loadConfig().groupAccess?.find(g=>g.app===a.id&&g.chat===m.chat_id)?.mentionTargets||[]):[],timeZone:resolveTimeZone(loadConfig(),{app:a.id,chat:m.chat_id,chatType:m.chat_type})}),resolveSender:(u,c,t)=>api.resolveSender(u,c,t),addThinking:id=>api.addThinking(id),removeThinking:(id,r)=>api.removeThinking(id,r),log:(e,d)=>log(e,{app:a.id,...d}),historyLimit:()=>loadConfig().historyLimit,botMessages:chatId=>groupBotPolicy(loadConfig(),a.id,chatId),groupAccess:ctx=>groupRole(loadConfig(),{...ctx,appId:a.id})});
  bot.groupReviews=groupReviews;bot.appId=a.id;
+ bot.sessionRelay=event=>receiveRelay({root,loadConfig,readState:()=>store.data,app:a.id,botOpenId:bot.botOpenId,event});
  const authorizedRetry=event=>legacyLeaseHeld()&&authorizeRetry(event,bot,store);
  bot.quotaQueue=new QuotaQueue({store,dispatch:async(event,key)=>{if(!authorizedRetry(event))return {failed:true};if(bot.active.has(key)||(bot.queueCounts.get(key)||0)>0)return {busy:true};return bot.handle({...event,quotaRetry:true});},notify:async(event,text)=>{if(!authorizedRetry(event))throw Error('原会话授权已撤销');const m=event.message;return send(m.chat_id,text,crypto.createHash('sha256').update('quota-status:'+m.message_id+':'+text).digest('hex').slice(0,32),m.thread_id?{replyToMessageId:m.message_id,topicId:m.thread_id}:{})}});
  const command=()=>loadConfig().privateRuntime?.codexPath||'codex';

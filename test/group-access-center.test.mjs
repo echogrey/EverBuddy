@@ -20,4 +20,27 @@ test('configuration center saves separate group roles and resource permissions',
  const rule=config.groupAccess[0];assert.equal(rule.workspaceDirectory,workspace);assert.equal(rule.webSearchEnabled,true);assert.equal(rule.memberRecurringReminders,true);assert.equal(rule.reminderVisibility,'group');assert.equal(rule.documentWriteAccess,'admin');assert.equal(rule.oneTimeReminderMentionPolicy,'explicit');assert.deepEqual(rule.contextFiles,['/tmp/group-memory.md']);assert.deepEqual(rule.ownerReviewFiles,[{name:'profile',path:'/tmp/profile.md'}]);assert.equal(rule.app,'main');assert.equal(rule.chat,'group');assert.equal(rule.membersMode,'allowlist');assert.deepEqual(rule.admins,['admin']);assert.deepEqual(rule.members,['member']);assert.deepEqual(rule.bots,['bot']);assert.equal(rule.background,'group facts');assert.equal(rule.preferences,'prefer concise replies');assert.equal(rule.skills.includes('weather'),false);assert.equal(rule.skills.includes('workspace-files'),true);assert.equal(rule.policy.documentRead,true);assert.equal(rule.policy.folderDocumentRead,true);assert.equal(rule.defaultFolder,'folder-token');assert.deepEqual(rule.policy.allowedDocuments,['doc-a']);
  await page.reload();await page.waitForFunction(()=>document.querySelector('#groupAccessTarget')?.options.length>0);await page.locator('[data-tab="permissions"]').click();
  assert.equal(await page.inputValue('#groupAliases'),'伙伴群\nFriends');assert.equal(await page.isChecked('#botSemanticDecision'),false);await page.fill('#groupAliases','');await page.getByRole('button',{name:'保存此群设置'}).click();await page.waitForTimeout(100);assert.equal(config.groupAccess[0].groupAliases,undefined);
+ await page.getByRole('button',{name:'添加功能',exact:true}).click();
+ const row=page.locator('#groupRelays fieldset');
+ const thread=crypto.randomUUID();
+ await row.locator('[name=name]').fill('勘误');
+ await row.locator('[name=threadId]').fill(thread);
+ await row.locator('[name=senders]').fill('member');
+ await row.locator('[name=directory]').fill(workspace);
+ await row.locator('[type=checkbox]').check();
+ async function save(){
+  const refreshed=page.waitForResponse(r=>r.url().endsWith('/api/state'));
+  const sent=page.waitForResponse(r=>r.url().endsWith('/api/config'));
+  await page.getByRole('button',{name:'保存此群设置'}).click();
+  assert.equal((await sent).ok(),true);await refreshed;
+  await page.reload();await page.waitForFunction(()=>document.querySelector('#groupAccessTarget')?.options.length>0);
+  await page.locator('[data-tab="permissions"]').click();
+ }
+ await save();assert.equal(config.groupAccess[0].sessionRelays[0].threadId,thread);
+ assert.equal(await row.locator('[name=name]').inputValue(),'勘误');
+ await row.locator('[type=checkbox]').uncheck();await save();
+ assert.equal(config.groupAccess[0].sessionRelays[0].enabled,false);
+ await row.getByRole('button',{name:'删除绑定'}).click();await save();
+ assert.equal(config.groupAccess[0].sessionRelays,undefined);
+ assert.deepEqual(errors,[]);
 });

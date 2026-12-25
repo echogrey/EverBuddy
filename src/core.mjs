@@ -70,6 +70,18 @@ export class Bot {
     const user = sender?.sender_id?.open_id;
     if (!m?.message_id || !m.chat_id || !user || !['user','bot'].includes(sender.sender_type) || !['p2p', 'group'].includes(m.chat_type)) return;
     if(m.chat_type==='group'){const owner=sender.sender_type==='user'&&(this.allowedUsers.length?this.allowedUsers:this.store.data.users).includes(user);if(!owner&&!this.groupAccess({chatId:m.chat_id,senderId:user,senderType:sender.sender_type,owner}))return;}
+    if(this.sessionRelay&&m.chat_type==='group'){
+      let receipt;
+      try{receipt=this.sessionRelay(event)}catch{receipt='接力收件失败，请稍后重新提交。'}
+      if(receipt!==null){
+        if(receipt&&this.store.claim(m.message_id)){
+          const task=Promise.resolve().then(()=>this.send(m.chat_id,receipt,crypto.randomUUID(),m.thread_id?{replyToMessageId:m.message_id,topicId:m.thread_id}:{}))
+            .catch(()=>this.log('relay_receipt_failed',{messageId:m.message_id})).finally(()=>this.pending.delete(task));
+          this.pending.add(task);
+        }
+        return;
+      }
+    }
     if(sender.sender_type==='user'&&(m.chat_type==='group'?this.store.data.groups?.includes(m.chat_id):(this.allowedUsers.length?this.allowedUsers:this.store.data.users).includes(user))){
       try{this.onObserved({message:m,sender});}catch(error){this.log('companionship_observe_failed',{error:error.message});}
     }
