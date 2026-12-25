@@ -15,7 +15,7 @@ test('owner stages a group card and reminder together through MCP', async t => {
  const config=JSON.parse(fs.readFileSync(new URL('../config/buddy.example.json',import.meta.url)));
  config.groupAccess=[{app:'main',chat:'group',membersMode:'owner',admins:['owner'],members:[],bots:[],ownerRuntimeEnabled:true,ownerRuntimeDirectory:groupDirectory}];
  fs.writeFileSync(path.join(root,'config/buddy.json'),JSON.stringify(config));
- fs.writeFileSync(path.join(root,'.private/apps/main.env'),'FEISHU_APP_ID=fake\nFEISHU_APP_SECRET=fake\n');
+ fs.writeFileSync(path.join(root,'.private/apps/main.env'),['FEISHU_APP_ID','FEISHU_APP_SECRET'].map(key=>[key,'fake'].join('=')).join('\n')+'\n');
  const events=[];
  let cardAllowed=true, acknowledgeCard=true, releaseCard;
  const cardReceipt=new Promise(resolve => {releaseCard=resolve});
